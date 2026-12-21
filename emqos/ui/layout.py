@@ -13,31 +13,84 @@ from emqos.components.passive import (
     BeamSplitterComponent,
     CirculatorComponent,
 )
+from emqos.ui.widgets import ModernButton, ModernIconButton, make_icon_photo
 
 
 class ApplicationLayout:
     """Меню, панели и базовая компоновка главного окна."""
 
     def setup_styles(self):
-        self.root.tk_setPalette(background='#1A202C', foreground='#CBD5E0',
-                                activeBackground='#2D3748', activeForeground='#FFFFFF')
+        bg, surface, raised = '#0F1218', '#1C212C', '#2A3140'
+        text, muted, accent, accent_hi = '#C9D1E0', '#7D869B', '#5B8CFF', '#7AA2FF'
+        font = ('Segoe UI', 10)
+        self.root.tk_setPalette(background=bg, foreground=text,
+                                activeBackground=raised, activeForeground='#FFFFFF')
+        self.root.option_add('*Font', font)
+        self.root.option_add('*Menu.Font', font)
+        self.root.option_add('*Menu.relief', 'flat')
+        self.root.option_add('*Menu.activeBackground', accent)
+        self.root.option_add('*Menu.activeForeground', '#FFFFFF')
+        self.root.option_add('*Menu.borderWidth', 0)
+        self._enable_dark_titlebar()
         style = ttk.Style()
         style.theme_use('clam')
-        style.configure('TFrame', background='#1A202C')
-        style.configure('TLabelframe', background='#1A202C', foreground='#CBD5E0')
-        style.configure('TLabelframe.Label', background='#1A202C', foreground='#CBD5E0')
-        style.configure('TLabel', background='#1A202C', foreground='#CBD5E0')
-        style.configure('TButton', background='#2D3748', foreground='#CBD5E0')
-        style.configure('TEntry', fieldbackground='#2D3748', foreground='#CBD5E0')
-        style.configure('TCombobox', fieldbackground='#2D3748', foreground='#CBD5E0')
-        style.configure('TCheckbutton', background='#1A202C', foreground='#CBD5E0')
-        style.configure('TRadiobutton', background='#1A202C', foreground='#CBD5E0')
-        style.configure('TNotebook', background='#1A202C')
-        style.configure('TNotebook.Tab', background='#2D3748', foreground='#CBD5E0')
-        style.map('TNotebook.Tab', background=[('selected', '#4A5568')])
-        style.configure('Treeview', background='#2D3748', fieldbackground='#2D3748', foreground='#CBD5E0', rowheight=22)
-        style.configure('Treeview.Heading', background='#4A5568', foreground='#FFFFFF')
-        style.map('Treeview', background=[('selected', '#4299E1')], foreground=[('selected', '#FFFFFF')])
+        style.configure('.', font=font, background=bg, foreground=text, bordercolor=raised,
+                        lightcolor=bg, darkcolor=bg, focuscolor=accent, troughcolor=bg)
+        style.configure('TFrame', background=bg)
+        style.configure('TLabel', background=bg, foreground=text)
+        style.configure('TLabelframe', background=bg, bordercolor=raised, relief='solid', borderwidth=1)
+        style.configure('TLabelframe.Label', background=bg, foreground=muted, font=('Segoe UI Semibold', 9))
+        style.configure('TButton', background=surface, foreground=text, borderwidth=0, padding=(12, 6),
+                        focusthickness=0)
+        style.map('TButton', background=[('active', raised), ('pressed', accent)],
+                  foreground=[('active', '#FFFFFF')])
+        style.configure('Accent.TButton', background=accent, foreground='#FFFFFF')
+        style.map('Accent.TButton', background=[('active', accent_hi), ('pressed', accent)])
+        for name in ('TEntry', 'TSpinbox', 'TCombobox'):
+            style.configure(name, fieldbackground=surface, foreground=text, insertcolor=text,
+                            bordercolor=raised, padding=5, arrowcolor=muted, arrowsize=14)
+            style.map(name, bordercolor=[('focus', accent)], fieldbackground=[('readonly', surface)])
+        self.root.option_add('*TCombobox*Listbox.background', surface)
+        self.root.option_add('*TCombobox*Listbox.foreground', text)
+        self.root.option_add('*TCombobox*Listbox.selectBackground', accent)
+        style.configure('TCheckbutton', background=bg, foreground=text)
+        style.configure('TRadiobutton', background=bg, foreground=text)
+        style.map('TCheckbutton', background=[('active', bg)], indicatorcolor=[('selected', accent)])
+        style.map('TRadiobutton', background=[('active', bg)], indicatorcolor=[('selected', accent)])
+        style.configure('TSeparator', background=raised)
+        style.configure('TNotebook', background=bg, borderwidth=0, tabmargins=(0, 0, 0, 0))
+        style.configure('TNotebook.Tab', background=bg, foreground=muted, padding=(14, 8),
+                        borderwidth=0, focusthickness=0, focuscolor=surface)
+        style.map('TNotebook.Tab', background=[('selected', surface)],
+                  foreground=[('selected', '#FFFFFF'), ('active', text)])
+        style.configure('Treeview', background=surface, fieldbackground=surface, foreground=text,
+                        rowheight=26, borderwidth=0)
+        style.configure('Treeview.Heading', background=bg, foreground=muted, relief='flat',
+                        padding=(8, 6), font=('Segoe UI Semibold', 9))
+        style.map('Treeview', background=[('selected', accent)], foreground=[('selected', '#FFFFFF')])
+        style.map('Treeview.Heading', background=[('active', surface)])
+        for orient in ('Vertical', 'Horizontal'):
+            style.configure(f'{orient}.TScrollbar', background=raised, troughcolor=bg, borderwidth=0,
+                            arrowsize=0, relief='flat', gripcount=0)
+            style.map(f'{orient}.TScrollbar', background=[('active', muted)])
+        style.configure('TProgressbar', background=accent, troughcolor=surface, borderwidth=0,
+                        thickness=6)
+        style.configure('TPanedwindow', background=bg)
+        style.configure('Sash', sashthickness=6, background=bg)
+
+    def _enable_dark_titlebar(self):
+        """Тёмная системная шапка окна на Windows 10/11 (без эффекта на других ОС)."""
+        try:
+            import ctypes
+            self.root.update_idletasks()
+            hwnd = ctypes.windll.user32.GetParent(self.root.winfo_id())
+            value = ctypes.c_int(1)
+            for attr in (20, 19):  # DWMWA_USE_IMMERSIVE_DARK_MODE (новые/старые сборки)
+                if ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(value), 4) == 0:
+                    break
+        except (AttributeError, OSError, ImportError):
+            pass
+
 
     def create_menu(self):
         menubar = tk.Menu(self.root)
@@ -83,6 +136,7 @@ class ApplicationLayout:
         lab_menu.add_command(label="ЛР3: Оптическая рефлектометрия", command=lambda: self.start_lab_work(3))
         lab_menu.add_command(label="ЛР4: Квантовая криптография (BB84)", command=lambda: self.start_lab_work(4))
         lab_menu.add_separator()
+        lab_menu.add_command(label="Данные студента…", command=self.show_student_overlay)
         lab_menu.add_command(label="Менеджер лабораторных работ", command=self.show_lab_manager)
         
         analysis_menu = tk.Menu(menubar, tearoff=0)
@@ -107,65 +161,84 @@ class ApplicationLayout:
         self.root.bind('<F7>', lambda e: self.stop_simulation())
 
     def create_toolbar(self):
-        toolbar_frame = ttk.Frame(self.root)
-        toolbar_frame.pack(side=tk.TOP, fill=tk.X, padx=5, pady=5)
+        bar_outer = tk.Frame(self.root, bg="#2A3140")
+        bar_outer.pack(side=tk.TOP, fill=tk.X)
+        toolbar_frame = ttk.Frame(bar_outer, padding=(10, 7))
+        toolbar_frame.pack(side=tk.TOP, fill=tk.X, pady=(0, 1))
         col = 0
 
         def add_group_separator():
             nonlocal col
-            ttk.Separator(toolbar_frame, orient=tk.VERTICAL).grid(row=0, column=col, padx=8, sticky='ns')
+            tk.Frame(toolbar_frame, bg="#2A3140", width=1, height=24).grid(
+                row=0, column=col, padx=10, pady=2
+            )
             col += 1
 
-        def add_button(text, tooltip, command, **kwargs):
+        def add_button(icon_name, tooltip, command, **kwargs):
             nonlocal col
-            self.create_toolbar_button(toolbar_frame, text, tooltip, command, 0, col, **kwargs)
+            self.create_toolbar_button(toolbar_frame, icon_name, tooltip, command, 0, col, **kwargs)
             col += 1
 
         # Проект
-        add_button("🗋", "Новый проект (Ctrl+N)", self.new_project)
-        add_button("📂", "Открыть проект (Ctrl+O)", self.open_project)
-        add_button("💾", "Сохранить проект (Ctrl+S)", self.save_project)
+        add_button("new", "Новый проект (Ctrl+N)", self.new_project)
+        add_button("open", "Открыть проект (Ctrl+O)", self.open_project)
+        add_button("save", "Сохранить проект (Ctrl+S)", self.save_project)
         add_group_separator()
         # Управление симуляцией
-        add_button("▶", "Запуск (F5)", self.start_simulation, fg="#48BB78")
-        add_button("⏸", "Пауза (F6)", self.pause_simulation, fg="#ED8936")
-        add_button("⏹", "Стоп (F7)", self.stop_simulation, fg="#F56565")
-        add_button("↻", "Сброс", self.reset_simulation)
-        ttk.Label(toolbar_frame, text="Длительность, с:").grid(row=0, column=col, padx=(10, 3))
+        add_button("play", "Запуск (F5)", self.start_simulation,
+                   icon_color="#34D399", hover_icon_color="#6EE7B7",
+                   fill="#122822", hover_fill="#193A31", press_fill="#214E42",
+                   border="#1E4A3E", hover_border="#34D399")
+        add_button("pause", "Пауза (F6)", self.pause_simulation,
+                   icon_color="#FB923C", hover_icon_color="#FDBA74",
+                   fill="#2B1F14", hover_fill="#3B2A1A", press_fill="#4D3721",
+                   border="#4F351E", hover_border="#FB923C")
+        add_button("stop", "Стоп (F7)", self.stop_simulation,
+                   icon_color="#F87171", hover_icon_color="#FCA5A5",
+                   fill="#2B161A", hover_fill="#3B1E23", press_fill="#4F262D",
+                   border="#4F262C", hover_border="#F87171")
+        add_button("reset", "Сброс", self.reset_simulation)
+        ttk.Label(toolbar_frame, text="Длительность, с:", foreground="#94A3B8").grid(
+            row=0, column=col, padx=(12, 4)
+        )
         col += 1
         self.sim_duration_var = tk.StringVar(value="10")
-        ttk.Spinbox(toolbar_frame, from_=0.1, to=3600, increment=0.5, width=7,
-                    textvariable=self.sim_duration_var).grid(row=0, column=col, padx=(0, 4))
+        ttk.Spinbox(toolbar_frame, from_=0.1, to=3600, increment=0.5, width=6,
+                    textvariable=self.sim_duration_var).grid(row=0, column=col, padx=(0, 6))
         col += 1
-        add_button("⚙", "Настройки симуляции", self.simulation_settings)
+        add_button("settings", "Настройки симуляции", self.simulation_settings)
         add_group_separator()
         # Вид
-        add_button("⊕", "Увеличить", self.zoom_in)
-        add_button("⊖", "Уменьшить", self.zoom_out)
-        add_button("⊞", "Центрировать схему", self.center_scheme)
+        add_button("zoom_in", "Увеличить", self.zoom_in)
+        add_button("zoom_out", "Уменьшить", self.zoom_out)
+        add_button("center", "Центрировать схему", self.center_scheme)
         add_group_separator()
         # Лабораторные работы
-        add_button("🧪", "Менеджер лабораторных работ", self.show_lab_manager)
+        add_button("lab", "Менеджер лабораторных работ", self.show_lab_manager,
+                   icon_color="#7AA2FF", hover_icon_color="#A5BFFF",
+                   fill="#172136", hover_fill="#1F2F4D", press_fill="#283C63",
+                   border="#293C63", hover_border="#5B8CFF")
         add_group_separator()
         # Индикаторы справа
         toolbar_frame.columnconfigure(col, weight=1)
         col += 1
-        ttk.Label(toolbar_frame, text="t =").grid(row=0, column=col, padx=(0, 2))
+        ttk.Label(toolbar_frame, text="t =", foreground="#7D869B").grid(row=0, column=col, padx=(0, 2))
         col += 1
         self.sim_time_label = ttk.Label(toolbar_frame, text="0.0 с", width=11,
-                                        font=("Consolas", 11, "bold"))
+                                        font=("Consolas", 11, "bold"), foreground="#F1F5F9")
         self.sim_time_label.grid(row=0, column=col)
         col += 1
-        ttk.Label(toolbar_frame, text="шаг").grid(row=0, column=col, padx=(10, 2))
+        ttk.Label(toolbar_frame, text="шаг", foreground="#7D869B").grid(row=0, column=col, padx=(10, 2))
         col += 1
-        self.step_label = ttk.Label(toolbar_frame, text="0", width=8, font=("Consolas", 11, "bold"))
+        self.step_label = ttk.Label(toolbar_frame, text="0", width=8,
+                                    font=("Consolas", 11, "bold"), foreground="#F1F5F9")
         self.step_label.grid(row=0, column=col)
         col += 1
         self.progress_bar = ttk.Progressbar(toolbar_frame, length=120, mode='indeterminate')
         self.progress_bar.grid(row=0, column=col, padx=(15, 5))
         col += 1
-        self.status_indicator = tk.Label(toolbar_frame, text="●", fg="#48BB78", font=("Arial", 14))
-        self.status_indicator.grid(row=0, column=col, padx=(5, 10))
+        self.status_indicator = tk.Label(toolbar_frame, text="●", bg="#0F1218", fg="#34D399", font=("Segoe UI", 14))
+        self.status_indicator.grid(row=0, column=col, padx=(5, 4))
 
     def get_simulation_duration(self):
         """Длительность запуска из поля на панели инструментов (с проверкой ввода)."""
@@ -177,32 +250,21 @@ class ApplicationLayout:
             raise ValueError("Длительность симуляции должна быть положительной")
         return value
 
-    def create_toolbar_button(self, parent, text, tooltip, command, row, column, fg="#CBD5E0"):
-        btn = tk.Button(
-            parent, text=text, command=command,
-            bg="#2D3748", fg=fg, bd=0, activebackground="#4A5568",
-            font=("Arial", 11, "bold"), width=3, height=1
-        )
-        btn.grid(row=row, column=column, padx=2)
+    def create_toolbar_button(self, parent, icon_name, tooltip, command, row, column, **style_kwargs):
+        btn = ModernIconButton(parent, icon_name=icon_name, command=command, **style_kwargs)
+        btn.grid(row=row, column=column, padx=3)
 
-        # Объединённый обработчик наведения мыши
         def on_enter(event):
-            # Изменение цвета кнопки
-            event.widget.config(bg="#4A5568")
-            # Показ всплывающей подсказки
             tw = tk.Toplevel()
             tw.wm_overrideredirect(True)
-            tw.wm_geometry(f"+{event.x_root+10}+{event.y_root+10}")
-            tk.Label(tw, text=tooltip, bg="#4A5568", fg="#FFFFFF", padx=5, pady=2).pack()
-            # Планируем автозакрытие через 2 с с отслеживанием id
+            tw.wm_geometry(f"+{event.x_root+10}+{event.y_root+14}")
+            tk.Label(tw, text=tooltip, bg="#252D3D", fg="#F1F5F9", font=("Segoe UI", 9),
+                     padx=8, pady=4, highlightbackground="#475569", highlightthickness=1).pack()
             _aid = self._tracked_after(tw, 2000, lambda w=tw: self._safe_destroy(w))
-            # Сохраняем ссылку на окно подсказки и id отложенного вызова
             event.widget.tooltip_window = tw
             event.widget.tooltip_after_id = _aid
 
         def on_leave(event):
-            event.widget.config(bg="#2D3748")
-            # Отменяем отложенное закрытие подсказки
             tid = getattr(event.widget, 'tooltip_after_id', None)
             if tid is not None:
                 try:
@@ -217,7 +279,6 @@ class ApplicationLayout:
                     del event.widget.tooltip_after_id
                 except AttributeError:
                     pass
-            # Уничтожаем подсказку, если она ещё существует
             if hasattr(event.widget, 'tooltip_window'):
                 try:
                     event.widget.tooltip_window.destroy()
@@ -264,31 +325,42 @@ class ApplicationLayout:
             ("Спектр. анализатор", SpectrumAnalyzerComponent),
         )),
     )
+    CATEGORY_COLORS = {
+        "Источники": "#F87171",
+        "Пассивные элементы": "#5B8CFF",
+        "Активные элементы": "#A78BFA",
+        "Детекторы и приборы": "#34D399",
+    }
     LAB_SHORTCUTS = (
-        (1, "ЛР1  Детектор SPD"),
-        (2, "ЛР2  Интерферометр М–Ц"),
-        (3, "ЛР3  Рефлектометрия OTDR"),
-        (4, "ЛР4  Протокол BB84"),
+        (1, "ЛР1", "Детектор SPD"),
+        (2, "ЛР2", "Интерферометр М–Ц"),
+        (3, "ЛР3", "Рефлектометрия OTDR"),
+        (4, "ЛР4", "Протокол BB84"),
     )
 
     def create_components_panel(self):
-        frame = ttk.Frame(self.root, width=210)
+        frame = ttk.Frame(self.root, width=228)
         # --- Лабораторные работы (быстрый запуск) ---
-        labs = ttk.LabelFrame(frame, text="Лабораторные работы", padding=6)
+        labs = ttk.LabelFrame(frame, text="Лабораторные работы", padding=8)
         labs.pack(side=tk.BOTTOM, fill=tk.X, pady=(8, 0))
-        for number, caption in self.LAB_SHORTCUTS:
-            tk.Button(labs, text=caption, anchor='w', bg="#2D3748", fg="#CBD5E0", bd=0, padx=8, pady=2,
-                      activebackground="#4A5568", activeforeground="#FFFFFF",
-                      command=lambda n=number: self.start_lab_work(n)).pack(fill=tk.X, pady=2)
+        for number, badge, caption in self.LAB_SHORTCUTS:
+            btn = ModernButton(
+                labs, text=caption, badge=badge, badge_color="#5B8CFF",
+                width=206, height=32, radius=7,
+                fill="#161C28", hover_fill="#1E283B", press_fill="#26344E",
+                border="#253044", hover_border="#5B8CFF",
+                command=lambda n=number: self.start_lab_work(n),
+            )
+            btn.pack(fill=tk.X, pady=2)
         # --- Библиотека компонентов с поиском ---
-        library = ttk.LabelFrame(frame, text="Компоненты", padding=6)
+        library = ttk.LabelFrame(frame, text="Компоненты", padding=8)
         library.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
         search_row = ttk.Frame(library)
         search_row.pack(fill=tk.X, pady=(0, 6))
-        ttk.Label(search_row, text="🔍").pack(side=tk.LEFT)
+        self._search_icon_img = make_icon_photo("search", size=15, color="#7D869B", bg="#0F1218")
+        tk.Label(search_row, image=self._search_icon_img, bg="#0F1218", bd=0).pack(side=tk.LEFT, padx=(0, 6))
         self.component_filter_var = tk.StringVar()
-        ttk.Entry(search_row, textvariable=self.component_filter_var).pack(side=tk.LEFT, fill=tk.X,
-                                                                           expand=True, padx=(4, 0))
+        ttk.Entry(search_row, textvariable=self.component_filter_var).pack(side=tk.LEFT, fill=tk.X, expand=True)
         self.component_filter_var.trace_add('write', lambda *_: self._render_component_buttons())
         self.component_list_frame = ttk.Frame(library)
         self.component_list_frame.pack(fill=tk.BOTH, expand=True)
@@ -303,20 +375,20 @@ class ApplicationLayout:
             visible = [(n, c) for n, c in items if needle in n.lower() or needle in category.lower()]
             if not visible:
                 continue
-            tk.Label(self.component_list_frame, text=category.upper(), bg="#1A202C", fg="#718096",
-                     font=("Arial", 8, "bold"), anchor='w').pack(fill=tk.X, pady=(8, 2))
+            dot_color = self.CATEGORY_COLORS.get(category, "#5B8CFF")
+            tk.Label(self.component_list_frame, text=category.upper(), bg="#0F1218", fg="#7D869B",
+                     font=("Segoe UI Semibold", 8), anchor='w').pack(fill=tk.X, pady=(8, 3))
             for name, comp_class in visible:
-                btn = tk.Button(self.component_list_frame, text=name, anchor='w', bd=0, padx=10, pady=4,
-                                bg="#2D3748", fg="#CBD5E0", activebackground="#4A5568",
-                                activeforeground="#FFFFFF",
-                                command=lambda c=comp_class: self.add_component(c))
-                btn.pack(fill=tk.X, pady=1)
-                btn.bind("<Enter>", lambda e, b=btn: b.config(bg="#4A5568"))
-                btn.bind("<Leave>", lambda e, b=btn: b.config(bg="#2D3748"))
+                btn = ModernButton(
+                    self.component_list_frame, text=name, accent_dot=dot_color,
+                    width=206, height=30, radius=7,
+                    command=lambda c=comp_class: self.add_component(c),
+                )
+                btn.pack(fill=tk.X, pady=2)
 
     def create_workspace_panel(self):
         frame = ttk.Frame(self.root)
-        self.canvas = tk.Canvas(frame, bg="#1A202C", highlightthickness=0)
+        self.canvas = tk.Canvas(frame, bg="#0F1218", highlightthickness=0)
         self.canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scroll_y = ttk.Scrollbar(frame, orient=tk.VERTICAL, command=self.canvas.yview)
         scroll_y.pack(side=tk.RIGHT, fill=tk.Y)
@@ -347,30 +419,44 @@ class ApplicationLayout:
         return notebook
 
     def create_status_bar(self):
-        self.status_bar = tk.Frame(self.root, bg="#2D3748", height=25)
-        self.status_bar.pack(side=tk.BOTTOM, fill=tk.X)
-        self.status_message = tk.Label(self.status_bar, text="Готов", bg="#2D3748", fg="#CBD5E0", anchor='w')
-        self.status_message.pack(side=tk.LEFT, padx=10)
-        info_frame = tk.Frame(self.status_bar, bg="#2D3748")
-        info_frame.pack(side=tk.RIGHT, padx=10)
-        self.mouse_coords = tk.Label(info_frame, text="x:0, y:0", bg="#2D3748", fg="#718096")
-        self.mouse_coords.pack(side=tk.LEFT, padx=5)
-        ttk.Separator(info_frame, orient=tk.VERTICAL).pack(side=tk.LEFT, padx=5, fill=tk.Y)
-        self.zoom_label = tk.Label(info_frame, text="100%", bg="#2D3748", fg="#718096")
-        self.zoom_label.pack(side=tk.LEFT, padx=5)
-        ttk.Separator(info_frame, orient=tk.VERTICAL).pack(side=tk.LEFT, padx=5, fill=tk.Y)
-        self.fps_label = tk.Label(info_frame, text="FPS: -", bg="#2D3748", fg="#718096")
-        self.fps_label.pack(side=tk.LEFT, padx=5)
+        status_outer = tk.Frame(self.root, bg="#2A3140")
+        status_outer.pack(side=tk.BOTTOM, fill=tk.X)
+        self.status_bar = tk.Frame(status_outer, bg="#161A22", height=28)
+        self.status_bar.pack(side=tk.BOTTOM, fill=tk.X, pady=(1, 0))
+        self.status_message = tk.Label(self.status_bar, text="Готов", bg="#161A22", fg="#C9D1E0",
+                                       font=("Segoe UI", 9), anchor='w')
+        self.status_message.pack(side=tk.LEFT, padx=12, pady=4)
+        info_frame = tk.Frame(self.status_bar, bg="#161A22")
+        info_frame.pack(side=tk.RIGHT, padx=12, pady=4)
+        self.mouse_coords = tk.Label(info_frame, text="x:0, y:0", bg="#161A22", fg="#7D869B",
+                                     font=("Consolas", 9))
+        self.mouse_coords.pack(side=tk.LEFT, padx=6)
+        tk.Frame(info_frame, bg="#2A3140", width=1, height=14).pack(side=tk.LEFT, padx=4)
+        self.zoom_label = tk.Label(info_frame, text="100%", bg="#161A22", fg="#7D869B",
+                                   font=("Consolas", 9))
+        self.zoom_label.pack(side=tk.LEFT, padx=6)
+        tk.Frame(info_frame, bg="#2A3140", width=1, height=14).pack(side=tk.LEFT, padx=4)
+        self.fps_label = tk.Label(info_frame, text="FPS: -", bg="#161A22", fg="#7D869B",
+                                  font=("Consolas", 9))
+        self.fps_label.pack(side=tk.LEFT, padx=6)
+        tk.Frame(info_frame, bg="#2A3140", width=1, height=14).pack(side=tk.LEFT, padx=4)
+        self.student_label = tk.Label(
+            info_frame, text="Студент не указан", bg="#161A22", fg="#7D869B",
+            font=("Segoe UI", 9), cursor="hand2"
+        )
+        self.student_label.pack(side=tk.LEFT, padx=6)
+        self.student_label.bind("<Button-1>", lambda _e: self.show_student_overlay())
 
     def show_documentation(self):
         messagebox.showinfo("Документация", "Руководство пользователя доступно в репозитории проекта.")
 
     def show_about(self):
-        about = tk.Toplevel(self.root)
-        about.title("О программе")
-        about.geometry("500x400")
-        about.configure(bg="#1A202C")
-        tk.Label(about, text="EMQOS 4.0", font=("Arial", 24, "bold"), bg="#1A202C", fg="#4299E1").pack(pady=20)
-        tk.Label(about, text="Модернизированный симулятор оптических схем\n\nВерсия 4.0 (исправленная)\n\n© 2026",
-                 bg="#1A202C", fg="#CBD5E0", justify=tk.CENTER).pack()
-        tk.Button(about, text="Закрыть", command=about.destroy, bg="#4299E1", fg="white").pack(pady=10)
+        body, close = self.open_inline_modal("О программе", max_width=420, max_height=290)
+        tk.Label(body, text="EMQOS 4.0", font=("Segoe UI", 24, "bold"),
+                 bg="#0F1218", fg="#5B8CFF").pack(pady=(24, 8))
+        tk.Label(body, text="Модернизированный симулятор оптических схем\n\nВерсия 4.0 (исправленная)\n\n© 2026",
+                 bg="#0F1218", fg="#C9D1E0", justify=tk.CENTER).pack()
+        ModernButton(body, text="Закрыть", command=close,
+                     width=130, height=34, radius=7, anchor="center", bold=True,
+                     fill="#4F7DF0", hover_fill="#5B8CFF", press_fill="#3E6AD8",
+                     border="#5B8CFF", hover_border="#7AA2FF", fg="#FFFFFF").pack(pady=18)

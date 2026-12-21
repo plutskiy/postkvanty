@@ -156,6 +156,11 @@ class LabWorkManager(DetectorLab, InterferometerLab, ReflectometryLab, BB84Lab, 
         self._start_data_collection(lab_number)
         self._show_lab_instructions(lab)
 
+        started_cb = getattr(self, "on_lab_started", None)
+        if started_cb is not None:
+            started_cb(lab_number, lab)
+            return True
+
         messagebox.showinfo("Начало работы",
                             f"Лабораторная работа №{lab_number} начата.\n"
                             f"Тема: {lab['title']}\n"

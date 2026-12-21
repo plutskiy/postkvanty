@@ -1,8 +1,10 @@
-"""Док-панели: ход лабораторной работы и сводка показаний приборов."""
+"""Док-панели: ход лабораторной работы, сводка показаний и встроенные модальные панели."""
 
 import logging
 import tkinter as tk
 from tkinter import ttk
+
+from emqos.ui.widgets import ModernButton
 
 logger = logging.getLogger(__name__)
 
@@ -27,16 +29,84 @@ METRIC_UNITS = {
 }
 SECONDARY_METRICS = ("counts", "attenuation_db", "gain_db", "power_std")
 
-COLOR_BG = "#1A202C"
-COLOR_CARD = "#2D3748"
-COLOR_TEXT = "#CBD5E0"
-COLOR_OK = "#48BB78"
-COLOR_MUTED = "#718096"
-COLOR_ACCENT = "#4299E1"
+COLOR_BG = "#0F1218"
+COLOR_CARD = "#161B24"
+COLOR_SURFACE = "#1C212C"
+COLOR_BORDER = "#2A3140"
+COLOR_TEXT = "#C9D1E0"
+COLOR_OK = "#34D399"
+COLOR_MUTED = "#7D869B"
+COLOR_ACCENT = "#5B8CFF"
 
 
 class DockPanels:
-    """Ход лабораторной работы и сводка показаний приборов."""
+    """Ход лабораторной работы, сводка показаний и встроенные панели вместо отдельных окон."""
+
+    # ---------- Встроенная модальная панель внутри главного окна ----------
+
+    def open_inline_modal(self, title: str, fill: bool = False,
+                          max_width: int = 500, max_height: int = 500,
+                          on_close=None):
+        """Открывает панель поверх рабочей области главного окна (без Toplevel)."""
+        self._close_inline_modal()
+        overlay = tk.Frame(self.root, bg="#0B0E14")
+        overlay.place(relx=0, rely=0, relwidth=1, relheight=1)
+        overlay.lift()
+        self._inline_modal = overlay
+
+        card = tk.Frame(overlay, bg=COLOR_CARD, highlightbackground=COLOR_BORDER,
+                        highlightthickness=1)
+        if fill:
+            card.place(relx=0.02, rely=0.02, relwidth=0.96, relheight=0.96)
+        else:
+            card.place(relx=0.5, rely=0.5, anchor="center", width=max_width, height=max_height)
+
+        header = tk.Frame(card, bg="#1C2230", height=44)
+        header.pack(side=tk.TOP, fill=tk.X)
+        header.pack_propagate(False)
+        tk.Label(header, text=title, bg="#1C2230", fg="#F1F5F9",
+                 font=("Segoe UI Semibold", 11)).pack(side=tk.LEFT, padx=16)
+
+        closed = [False]
+
+        def close():
+            if closed[0]:
+                return
+            closed[0] = True
+            if on_close:
+                try:
+                    on_close()
+                except Exception:
+                    logger.debug("Ошибка в обработчике закрытия панели %r", title, exc_info=True)
+            self._close_inline_modal()
+
+        ModernButton(
+            header, text="Закрыть", command=close,
+            width=92, height=28, radius=6, anchor="center", font_size=9,
+            bg="#1C2230", fill="#252D3D", hover_fill="#323C52", press_fill="#3E4A64",
+            border="#384359", hover_border="#5B8CFF", fg="#E2E8F0",
+        ).pack(side=tk.RIGHT, padx=12)
+
+        tk.Frame(card, bg=COLOR_BORDER, height=1).pack(side=tk.TOP, fill=tk.X)
+
+        body = tk.Frame(card, bg=COLOR_BG)
+        body.pack(fill=tk.BOTH, expand=True)
+
+        overlay.bind("<Escape>", lambda _e: close())
+        overlay.focus_set()
+        self._inline_modal_close = close
+        return body, close
+
+    def _close_inline_modal(self):
+        overlay = getattr(self, "_inline_modal", None)
+        if overlay is not None:
+            try:
+                if overlay.winfo_exists():
+                    overlay.destroy()
+            except tk.TclError:
+                pass
+        self._inline_modal = None
+        self._inline_modal_close = None
 
     # ---------- Сводка показаний (нижняя док-панель) ----------
 
@@ -50,7 +120,7 @@ class DockPanels:
                                   ("extra", "Дополнительно", 220)):
             self.readouts_tree.heading(col, text=title)
             self.readouts_tree.column(col, width=width, anchor="w")
-        self.readouts_tree.tag_configure("selected_comp", foreground="#F6E05E")
+        self.readouts_tree.tag_configure("selected_comp", foreground="#FBBF24")
         scroll = ttk.Scrollbar(frame, orient=tk.VERTICAL, command=self.readouts_tree.yview)
         self.readouts_tree.configure(yscrollcommand=scroll.set)
         self.readouts_tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
@@ -106,30 +176,76 @@ class DockPanels:
             else:
                 tree.insert("", tk.END, iid=cid, values=values, tags=tags)
 
-    # ---------- Ход лабораторной работы (вкладка справа) ----------
+    # ---------- Ход лабораторной работы (вкладка справа с подвкладками Шаги / Теория / Прогресс) ----------
 
     def create_lab_guide_tab(self, parent):
         self.lab_guide_title = tk.Label(parent, text="Лабораторная работа не выбрана", bg=COLOR_BG,
-                                        fg="#FFFFFF", font=("Arial", 11, "bold"),
-                                        wraplength=300, justify=tk.LEFT, anchor="w")
+                                        fg="#FFFFFF", font=("Segoe UI", 11, "bold"),
+                                        wraplength=330, justify=tk.LEFT, anchor="w")
         self.lab_guide_title.pack(fill=tk.X, padx=10, pady=(10, 2))
         self.lab_guide_progress = tk.Label(parent, text="Запустите ЛР из панели слева", bg=COLOR_BG,
-                                           fg=COLOR_MUTED, anchor="w")
-        self.lab_guide_progress.pack(fill=tk.X, padx=10)
-        self.lab_steps_list = tk.Listbox(parent, height=7, bg=COLOR_CARD, fg=COLOR_TEXT,
-                                         selectbackground="#4A5568", activestyle="none",
-                                         highlightthickness=0, bd=0, exportselection=False)
-        self.lab_steps_list.pack(fill=tk.X, padx=10, pady=8)
+                                           fg=COLOR_MUTED, anchor="w", font=("Segoe UI", 9))
+        self.lab_guide_progress.pack(fill=tk.X, padx=10, pady=(0, 6))
+
+        self.lab_sub_notebook = ttk.Notebook(parent)
+        self.lab_sub_notebook.pack(fill=tk.BOTH, expand=True, padx=4, pady=(0, 4))
+
+        # --- Подвкладка 1: Шаги ---
+        steps_tab = ttk.Frame(self.lab_sub_notebook)
+        self.lab_sub_notebook.add(steps_tab, text="Шаги")
+
+        self.lab_steps_list = tk.Listbox(steps_tab, height=7, bg=COLOR_SURFACE, fg=COLOR_TEXT,
+                                         selectbackground="#2A3140", activestyle="none",
+                                         highlightthickness=0, bd=0, exportselection=False,
+                                         font=("Segoe UI", 9))
+        self.lab_steps_list.pack(fill=tk.X, padx=6, pady=(6, 8))
         self.lab_steps_list.bind("<<ListboxSelect>>", self._on_lab_step_select)
-        buttons = tk.Frame(parent, bg=COLOR_BG)
-        buttons.pack(side=tk.BOTTOM, fill=tk.X, padx=10, pady=10)
-        self.lab_step_text = tk.Text(parent, height=10, bg="#4A5568", fg=COLOR_TEXT,
-                                     font=("Arial", 9), wrap=tk.WORD, state=tk.DISABLED, bd=0)
-        self.lab_step_text.pack(fill=tk.BOTH, expand=True, padx=10)
-        tk.Button(buttons, text="Проверить шаг", command=self._check_selected_lab_step,
-                  bg=COLOR_ACCENT, fg="#FFFFFF", bd=0, padx=10, pady=5).pack(side=tk.LEFT)
-        tk.Button(buttons, text="Менеджер ЛР", command=self.show_lab_manager,
-                  bg=COLOR_CARD, fg=COLOR_TEXT, bd=0, padx=10, pady=5).pack(side=tk.RIGHT)
+
+        buttons = tk.Frame(steps_tab, bg=COLOR_BG)
+        buttons.pack(side=tk.BOTTOM, fill=tk.X, padx=6, pady=8)
+
+        self.lab_step_text = tk.Text(steps_tab, height=10, bg=COLOR_SURFACE, fg=COLOR_TEXT,
+                                     font=("Segoe UI", 9), wrap=tk.WORD, state=tk.DISABLED,
+                                     bd=0, padx=10, pady=8,
+                                     highlightbackground=COLOR_BORDER, highlightthickness=1)
+        self.lab_step_text.pack(fill=tk.BOTH, expand=True, padx=6)
+
+        ModernButton(
+            buttons, text="Проверить шаг", command=self._check_selected_lab_step,
+            width=180, height=34, radius=7, anchor="center", bold=True,
+            fill="#4F7DF0", hover_fill="#5B8CFF", press_fill="#3E6AD8",
+            border="#5B8CFF", hover_border="#7AA2FF", fg="#FFFFFF",
+        ).pack(side=tk.LEFT)
+        ModernButton(
+            buttons, text="Прогресс",
+            command=lambda: (self._refresh_lab_progress(), self.lab_sub_notebook.select(2)),
+            width=110, height=34, radius=7, anchor="center",
+        ).pack(side=tk.RIGHT)
+
+        # --- Подвкладка 2: Теория и цели ---
+        theory_tab = ttk.Frame(self.lab_sub_notebook)
+        self.lab_sub_notebook.add(theory_tab, text="Теория")
+        theory_scroll = ttk.Scrollbar(theory_tab, orient=tk.VERTICAL)
+        theory_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        self.lab_theory_text = tk.Text(theory_tab, bg=COLOR_SURFACE, fg=COLOR_TEXT,
+                                       font=("Segoe UI", 9), wrap=tk.WORD, state=tk.DISABLED,
+                                       bd=0, padx=10, pady=10, yscrollcommand=theory_scroll.set)
+        self.lab_theory_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(6, 0), pady=6)
+        theory_scroll.config(command=self.lab_theory_text.yview)
+
+        # --- Подвкладка 3: Прогресс по всем ЛР ---
+        progress_tab = ttk.Frame(self.lab_sub_notebook)
+        self.lab_sub_notebook.add(progress_tab, text="Прогресс")
+        self.lab_progress_container = tk.Frame(progress_tab, bg=COLOR_BG)
+        self.lab_progress_container.pack(fill=tk.BOTH, expand=True, padx=6, pady=6)
+        self.lab_sub_notebook.bind("<<NotebookTabChanged>>", self._on_lab_subtab_changed)
+
+    def _on_lab_subtab_changed(self, _event=None):
+        try:
+            if self.lab_sub_notebook.index(self.lab_sub_notebook.select()) == 2:
+                self._refresh_lab_progress()
+        except tk.TclError:
+            pass
 
     def _current_lab(self):
         manager = getattr(self, "lab_manager", None)
@@ -138,7 +254,7 @@ class DockPanels:
         return manager.lab_works.get(manager.current_lab_work)
 
     def refresh_lab_guide(self):
-        """Перерисовывает список шагов и прогресс текущей ЛР."""
+        """Перерисовывает шаги, теорию и прогресс текущей ЛР прямо в правой панели."""
         if not hasattr(self, "lab_steps_list") or not self.lab_steps_list.winfo_exists():
             return
         lab = self._current_lab()
@@ -147,6 +263,8 @@ class DockPanels:
             self.lab_guide_title.config(text="Лабораторная работа не выбрана")
             self.lab_guide_progress.config(text="Запустите ЛР из панели слева")
             self._set_lab_step_text("")
+            self._set_text_widget(self.lab_theory_text, "Выберите лабораторную работу в панели слева.")
+            self._refresh_lab_progress()
             return
         progress = self.lab_manager.get_progress(lab["id"])
         done = set(progress.get("completed_steps", []))
@@ -162,11 +280,73 @@ class DockPanels:
             self.lab_steps_list.selection_set(max(target, 0))
             self._on_lab_step_select()
 
+        # Заполняем подвкладку «Теория»
+        theory_lines = [f"ЛАБОРАТОРНАЯ РАБОТА №{lab['id']}", lab["title"], "", "ЦЕЛИ РАБОТЫ:"]
+        for i, obj in enumerate(lab.get("objectives", []), 1):
+            theory_lines.append(f"{i}. {obj}")
+        if lab.get("theory"):
+            theory_lines.extend(["", "ТЕОРЕТИЧЕСКАЯ ЧАСТЬ:", lab["theory"].strip()])
+        theory_lines.extend(["", "ПЛАН РАБОТЫ:"])
+        for step in lab.get("steps", []):
+            theory_lines.extend(["", f"Шаг {step['id']}: {step['title']}", step["instructions"]])
+        self._set_text_widget(self.lab_theory_text, "\n".join(theory_lines))
+        self._refresh_lab_progress()
+
+    def _refresh_lab_progress(self):
+        container = getattr(self, "lab_progress_container", None)
+        if container is None or not container.winfo_exists():
+            return
+        for w in container.winfo_children():
+            w.destroy()
+        manager = getattr(self, "lab_manager", None)
+        if manager is None:
+            return
+        stats = manager.get_student_statistics()
+        stats_card = tk.Frame(container, bg=COLOR_SURFACE, highlightbackground=COLOR_BORDER,
+                              highlightthickness=1, padx=12, pady=10)
+        stats_card.pack(fill=tk.X, pady=(0, 10))
+        rows = (
+            ("Всего работ:", str(stats["total_labs"])),
+            ("Выполнено:", str(stats["completed_labs"])),
+            ("Общий балл:", f"{stats['total_score']:.1f}/{stats['max_total_score']:.1f}"),
+            ("Средний процент:", f"{stats['average_percentage']:.1f}%"),
+        )
+        for label, value in rows:
+            row = tk.Frame(stats_card, bg=COLOR_SURFACE)
+            row.pack(fill=tk.X, pady=2)
+            tk.Label(row, text=label, bg=COLOR_SURFACE, fg=COLOR_MUTED,
+                     font=("Segoe UI", 9)).pack(side=tk.LEFT)
+            tk.Label(row, text=value, bg=COLOR_SURFACE, fg="#F1F5F9",
+                     font=("Segoe UI Semibold", 9)).pack(side=tk.RIGHT)
+
+        details = stats.get("lab_details", [])
+        if details:
+            tree = ttk.Treeview(container, columns=("lab", "pct", "grade"),
+                                show="headings", height=6)
+            tree.heading("lab", text="Работа")
+            tree.heading("pct", text="%")
+            tree.heading("grade", text="Оценка")
+            tree.column("lab", width=110, anchor="w")
+            tree.column("pct", width=70, anchor="center")
+            tree.column("grade", width=80, anchor="center")
+            for d in details:
+                tree.insert("", tk.END, values=(f"ЛР{d['lab_id']}", f"{d['percentage']:.1f}%", d["grade"]))
+            tree.pack(fill=tk.BOTH, expand=True)
+        else:
+            tk.Label(container, text="Завершённых работ пока нет.", bg=COLOR_BG,
+                     fg=COLOR_MUTED, font=("Segoe UI", 9, "italic")).pack(pady=16)
+
+    @staticmethod
+    def _set_text_widget(widget, text: str):
+        if widget is None or not widget.winfo_exists():
+            return
+        widget.config(state=tk.NORMAL)
+        widget.delete("1.0", tk.END)
+        widget.insert("1.0", text)
+        widget.config(state=tk.DISABLED)
+
     def _set_lab_step_text(self, text):
-        self.lab_step_text.config(state=tk.NORMAL)
-        self.lab_step_text.delete("1.0", tk.END)
-        self.lab_step_text.insert("1.0", text)
-        self.lab_step_text.config(state=tk.DISABLED)
+        self._set_text_widget(self.lab_step_text, text)
 
     def _on_lab_step_select(self, _event=None):
         lab = self._current_lab()

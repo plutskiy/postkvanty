@@ -3,38 +3,129 @@
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from emqos.ui.widgets import ModernButton
+
 
 class LabWindows:
     """Окна запуска и прохождения лабораторных работ."""
 
+    def show_student_overlay(self, on_done=None, allow_skip=True):
+        """Показывает встроенную панель ввода данных студента прямо внутри главного окна."""
+        self._close_student_overlay()
+        overlay = tk.Frame(self.root, bg="#0B0E14")
+        overlay.place(relx=0, rely=0, relwidth=1, relheight=1)
+        overlay.lift()
+        self._student_overlay = overlay
+
+        card = tk.Frame(overlay, bg="#161B24", highlightbackground="#2A3140",
+                        highlightthickness=1, padx=32, pady=28)
+        card.place(relx=0.5, rely=0.46, anchor="center")
+
+        tk.Label(card, text="EMQOS 4.0", font=("Segoe UI", 20, "bold"),
+                 bg="#161B24", fg="#5B8CFF").pack(anchor="w")
+        tk.Label(card, text="Данные студента", font=("Segoe UI Semibold", 12),
+                 bg="#161B24", fg="#F1F5F9").pack(anchor="w", pady=(6, 2))
+        tk.Label(card, text="Укажите ФИО и группу один раз — они будут использоваться для всех ЛР и отчётов.",
+                 font=("Segoe UI", 9), bg="#161B24", fg="#7D869B",
+                 wraplength=340, justify=tk.LEFT).pack(anchor="w", pady=(0, 18))
+
+        tk.Label(card, text="ФИО", font=("Segoe UI Semibold", 9),
+                 bg="#161B24", fg="#C9D1E0").pack(anchor="w", pady=(0, 4))
+        name_var = tk.StringVar(value=getattr(self, "student_name", ""))
+        name_entry = ttk.Entry(card, textvariable=name_var, width=38)
+        name_entry.pack(fill=tk.X, pady=(0, 12))
+
+        tk.Label(card, text="Группа", font=("Segoe UI Semibold", 9),
+                 bg="#161B24", fg="#C9D1E0").pack(anchor="w", pady=(0, 4))
+        group_var = tk.StringVar(value=getattr(self, "student_group", ""))
+        group_entry = ttk.Entry(card, textvariable=group_var, width=38)
+        group_entry.pack(fill=tk.X, pady=(0, 6))
+
+        error_label = tk.Label(card, text="", font=("Segoe UI", 9),
+                               bg="#161B24", fg="#F87171", anchor="w")
+        error_label.pack(fill=tk.X, pady=(0, 14))
+
+        def submit(_event=None):
+            name = name_var.get().strip()
+            group = group_var.get().strip()
+            if not name or not group:
+                error_label.config(text="Заполните оба поля: ФИО и группа")
+                if not name:
+                    name_entry.focus_set()
+                else:
+                    group_entry.focus_set()
+                return
+            self.student_name = name
+            self.student_group = group
+            if self.lab_manager is not None:
+                self.lab_manager.student_name = name
+                self.lab_manager.student_group = group
+            self._update_student_badge()
+            self._close_student_overlay()
+            if on_done:
+                on_done()
+
+        def skip():
+            self._close_student_overlay()
+
+        name_entry.bind("<Return>", lambda _e: group_entry.focus_set())
+        group_entry.bind("<Return>", submit)
+        overlay.bind("<Escape>", lambda _e: skip() if allow_skip else None)
+
+        btn_row = tk.Frame(card, bg="#161B24")
+        btn_row.pack(fill=tk.X)
+        ModernButton(
+            btn_row, text="Продолжить", command=submit,
+            width=160, height=34, radius=7, anchor="center", bold=True,
+            bg="#161B24", fill="#4F7DF0", hover_fill="#5B8CFF", press_fill="#3E6AD8",
+            border="#5B8CFF", hover_border="#7AA2FF", fg="#FFFFFF",
+        ).pack(side=tk.LEFT, padx=(0, 12))
+        if allow_skip:
+            ModernButton(
+                btn_row, text="Пропустить", command=skip,
+                width=148, height=34, radius=7, anchor="center",
+                bg="#161B24", fill="#1C212C", hover_fill="#252D3D", press_fill="#2E3950",
+                border="#2A3140", hover_border="#475569", fg="#C9D1E0",
+            ).pack(side=tk.RIGHT)
+
+        name_entry.focus_set()
+
+    def _close_student_overlay(self):
+        overlay = getattr(self, "_student_overlay", None)
+        if overlay is not None:
+            try:
+                if overlay.winfo_exists():
+                    overlay.destroy()
+            except tk.TclError:
+                pass
+            self._student_overlay = None
+
+    def _update_student_badge(self):
+        label = getattr(self, "student_label", None)
+        if label is None or not label.winfo_exists():
+            return
+        name = getattr(self, "student_name", "").strip()
+        group = getattr(self, "student_group", "").strip()
+        if name and group:
+            label.config(text=f"{name} · {group}", fg="#C9D1E0")
+        else:
+            label.config(text="Студент не указан", fg="#7D869B")
+
+    def _launch_lab_work(self, lab_number):
+        self.lab_manager.start_lab_work(lab_number, self.student_name, self.student_group)
+        self.redraw_all()
+        self.update_component_list()
+        self.refresh_lab_guide()
+        self.right_notebook.select(0)
+        if hasattr(self, "lab_sub_notebook"):
+            self.lab_sub_notebook.select(0)
+        self.status_message.config(text=f"Запущена ЛР{lab_number}")
+
     def start_lab_work(self, lab_number):
-        win = tk.Toplevel(self.root)
-        win.title("Данные студента")
-        win.geometry("300x200")
-        win.configure(bg="#1A202C")
-        frame = tk.Frame(win, bg="#1A202C", padx=20, pady=20)
-        frame.pack(fill=tk.BOTH, expand=True)
-        ttk.Label(frame, text="ФИО:").pack(anchor='w')
-        name_var = tk.StringVar()
-        ttk.Entry(frame, textvariable=name_var, width=30).pack(pady=(0, 10))
-        ttk.Label(frame, text="Группа:").pack(anchor='w')
-        group_var = tk.StringVar()
-        ttk.Entry(frame, textvariable=group_var, width=30).pack(pady=(0, 20))
-        def proceed():
-            if not name_var.get() or not group_var.get():
-                messagebox.showerror("Ошибка", "Заполните все поля")
-                return
-            if not win.winfo_exists():
-                return
-            win.destroy()
-            self.lab_manager.start_lab_work(lab_number, name_var.get(), group_var.get())
-            self.redraw_all()
-            self.update_component_list()
-            self.refresh_lab_guide()
-            self.right_notebook.select(0)
-            self.show_lab_manager()
-        ttk.Button(frame, text="Начать", command=proceed).pack(side=tk.LEFT, padx=5)
-        ttk.Button(frame, text="Отмена", command=win.destroy).pack(side=tk.LEFT, padx=5)
+        if getattr(self, "student_name", "").strip() and getattr(self, "student_group", "").strip():
+            self._launch_lab_work(lab_number)
+            return
+        self.show_student_overlay(on_done=lambda: self._launch_lab_work(lab_number))
 
     def load_selected_lab(self, combobox):
         sel = combobox.get()
@@ -43,23 +134,34 @@ class LabWindows:
             self.start_lab_work(lab_number)
 
     def show_lab_manager(self):
-        if not hasattr(self, 'lab_manager_window') or self.lab_manager_window is None:
-            self.lab_manager_window = tk.Toplevel(self.root)
-            self.lab_manager_window.title("Менеджер лабораторных работ")
-            self.lab_manager_window.geometry("800x600")
-            self.lab_manager_window.configure(bg="#1A202C")
-            self.lab_manager_window.protocol("WM_DELETE_WINDOW", self._on_lab_manager_close)
-            self.create_lab_manager_ui(self.lab_manager_window)
-        else:
-            try:
-                if self.lab_manager_window.winfo_exists():
-                    self.lab_manager_window.lift()
-                else:
-                    self.lab_manager_window = None
-                    self.show_lab_manager()
-            except tk.TclError:
-                self.lab_manager_window = None
-                self.show_lab_manager()
+        """Открывает встроенную вкладку «Ход работы» вместо отдельного окна менеджера ЛР."""
+        self.refresh_lab_guide()
+        if hasattr(self, "right_notebook"):
+            self.right_notebook.select(0)
+        if hasattr(self, "lab_sub_notebook"):
+            self.lab_sub_notebook.select(0 if self.lab_manager.current_lab_work else 2)
+
+    def show_certificate_inline(self, title, cert, save_callback=None):
+        """Показывает сертификат внутри главного окна."""
+        body, close = self.open_inline_modal(title, max_width=640, max_height=460)
+        txt = tk.Text(body, font=("Consolas", 10), wrap=tk.NONE, bg="#1C212C", fg="#C9D1E0",
+                      bd=0, padx=12, pady=12)
+        sbx = ttk.Scrollbar(body, orient=tk.HORIZONTAL, command=txt.xview)
+        sby = ttk.Scrollbar(body, orient=tk.VERTICAL, command=txt.yview)
+        txt.configure(xscrollcommand=sbx.set, yscrollcommand=sby.set)
+        txt.insert("1.0", cert)
+        txt.config(state=tk.DISABLED)
+        bf = tk.Frame(body, bg="#0F1218")
+        bf.pack(side=tk.BOTTOM, fill=tk.X, padx=12, pady=10)
+        if save_callback:
+            ModernButton(bf, text="Сохранить", command=save_callback,
+                         width=120, height=32, radius=7, anchor="center", bold=True,
+                         fill="#4F7DF0", hover_fill="#5B8CFF", press_fill="#3E6AD8",
+                         border="#5B8CFF", hover_border="#7AA2FF", fg="#FFFFFF").pack(side=tk.RIGHT)
+        ModernButton(bf, text="Закрыть", command=close,
+                     width=110, height=32, radius=7, anchor="center").pack(side=tk.RIGHT, padx=(0, 8))
+        txt.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(12, 0), pady=(12, 0))
+        sby.pack(side=tk.RIGHT, fill=tk.Y, padx=(0, 12), pady=(12, 0))
 
     def _on_lab_manager_close(self):
         if hasattr(self, 'lab_manager_window') and self.lab_manager_window is not None:
@@ -79,86 +181,89 @@ class LabWindows:
         notebook.add(self.create_progress_frame(notebook), text="Прогресс")
 
     def create_lab_info_frame(self, parent, lab_work):
-        frame = tk.Frame(parent, bg="#1A202C")
+        frame = tk.Frame(parent, bg="#0F1218")
         scrollbar = ttk.Scrollbar(frame)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        canvas = tk.Canvas(frame, bg="#1A202C", highlightthickness=0, yscrollcommand=scrollbar.set)
+        canvas = tk.Canvas(frame, bg="#0F1218", highlightthickness=0, yscrollcommand=scrollbar.set)
         canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar.config(command=canvas.yview)
-        content = tk.Frame(canvas, bg="#1A202C")
+        content = tk.Frame(canvas, bg="#0F1218")
         canvas.create_window((0, 0), window=content, anchor="nw")
-        tk.Label(content, text=f"Лабораторная работа №{lab_work['id']}", bg="#1A202C", fg="#FFFFFF",
-                 font=("Arial", 16, "bold")).pack(pady=20)
-        tk.Label(content, text=lab_work['title'], bg="#1A202C", fg="#4299E1", font=("Arial", 14)).pack(pady=(0, 20))
+        tk.Label(content, text=f"Лабораторная работа №{lab_work['id']}", bg="#0F1218", fg="#FFFFFF",
+                 font=("Segoe UI", 16, "bold")).pack(pady=20)
+        tk.Label(content, text=lab_work['title'], bg="#0F1218", fg="#5B8CFF", font=("Segoe UI", 14)).pack(pady=(0, 20))
         progress = self.lab_manager.get_progress(lab_work['id'])
         for step in lab_work['steps']:
-            step_frame = tk.Frame(content, bg="#2D3748", relief=tk.RAISED, bd=1)
+            step_frame = tk.Frame(content, bg="#1C212C", relief=tk.FLAT, bd=0,
+                                  highlightbackground="#2A3140", highlightthickness=1)
             step_frame.pack(fill=tk.X, padx=20, pady=5)
-            header = tk.Frame(step_frame, bg="#2D3748")
+            header = tk.Frame(step_frame, bg="#1C212C")
             header.pack(fill=tk.X, padx=10, pady=10)
-            tk.Label(header, text=f"Шаг {step['id']}", bg="#2D3748", fg="#FFFFFF", font=("Arial", 10, "bold")).pack(side=tk.LEFT)
-            tk.Label(header, text=step['title'], bg="#2D3748", fg="#CBD5E0", font=("Arial", 10)).pack(side=tk.LEFT, padx=(10, 0))
+            tk.Label(header, text=f"Шаг {step['id']}", bg="#1C212C", fg="#FFFFFF", font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT)
+            tk.Label(header, text=step['title'], bg="#1C212C", fg="#C9D1E0", font=("Segoe UI", 10)).pack(side=tk.LEFT, padx=(10, 0))
             if step['id'] - 1 in progress.get('completed_steps', []):
-                tk.Label(header, text="✓ ВЫПОЛНЕНО", bg="#48BB78", fg="#FFFFFF", font=("Arial", 8, "bold"), padx=5, pady=2).pack(side=tk.RIGHT)
+                tk.Label(header, text="✓ ВЫПОЛНЕНО", bg="#34D399", fg="#FFFFFF", font=("Segoe UI", 8, "bold"), padx=5, pady=2).pack(side=tk.RIGHT)
             else:
-                tk.Label(header, text="○ НЕ ВЫПОЛНЕНО", bg="#718096", fg="#FFFFFF", font=("Arial", 8, "bold"), padx=5, pady=2).pack(side=tk.RIGHT)
-            instr = tk.Text(step_frame, height=4, bg="#4A5568", fg="#CBD5E0", font=("Arial", 9), wrap=tk.WORD)
+                tk.Label(header, text="○ НЕ ВЫПОЛНЕНО", bg="#7D869B", fg="#FFFFFF", font=("Segoe UI", 8, "bold"), padx=5, pady=2).pack(side=tk.RIGHT)
+            instr = tk.Text(step_frame, height=4, bg="#2A3140", fg="#C9D1E0", font=("Segoe UI", 9), wrap=tk.WORD)
             instr.insert(1.0, step['instructions'])
             instr.config(state=tk.DISABLED)
             instr.pack(fill=tk.X, padx=10, pady=(0, 10))
             if step['id'] - 1 not in progress.get('completed_steps', []):
                 tk.Button(step_frame, text="Проверить выполнение",
                           command=lambda s=step['id'] - 1: self.check_lab_step(s),
-                          bg="#4299E1", fg="#FFFFFF", bd=0, padx=10, pady=5).pack(pady=(0, 10))
+                          bg="#5B8CFF", fg="#FFFFFF", bd=0, padx=10, pady=5).pack(pady=(0, 10))
         content.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
         return frame
 
     def create_all_labs_frame(self, parent):
-        frame = tk.Frame(parent, bg="#1A202C")
+        frame = tk.Frame(parent, bg="#0F1218")
         scrollbar = ttk.Scrollbar(frame)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        canvas = tk.Canvas(frame, bg="#1A202C", highlightthickness=0, yscrollcommand=scrollbar.set)
+        canvas = tk.Canvas(frame, bg="#0F1218", highlightthickness=0, yscrollcommand=scrollbar.set)
         canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar.config(command=canvas.yview)
-        content = tk.Frame(canvas, bg="#1A202C")
+        content = tk.Frame(canvas, bg="#0F1218")
         canvas.create_window((0, 0), window=content, anchor="nw")
         for lab_number, lab in self.lab_manager.lab_works.items():
-            lab_frame = tk.Frame(content, bg="#2D3748", relief=tk.RAISED, bd=1)
+            lab_frame = tk.Frame(content, bg="#1C212C", relief=tk.FLAT, bd=0,
+                                 highlightbackground="#2A3140", highlightthickness=1)
             lab_frame.pack(fill=tk.X, padx=20, pady=10)
-            info = tk.Frame(lab_frame, bg="#2D3748")
+            info = tk.Frame(lab_frame, bg="#1C212C")
             info.pack(fill=tk.X, padx=15, pady=15)
-            tk.Label(info, text=f"ЛР{lab_number}", bg="#2D3748", fg="#4299E1", font=("Arial", 14, "bold")).pack(side=tk.LEFT)
-            tk.Label(info, text=lab['title'], bg="#2D3748", fg="#FFFFFF", font=("Arial", 12)).pack(side=tk.LEFT, padx=(10, 20))
+            tk.Label(info, text=f"ЛР{lab_number}", bg="#1C212C", fg="#5B8CFF", font=("Segoe UI", 14, "bold")).pack(side=tk.LEFT)
+            tk.Label(info, text=lab['title'], bg="#1C212C", fg="#FFFFFF", font=("Segoe UI", 12)).pack(side=tk.LEFT, padx=(10, 20))
             tk.Button(info, text="Загрузить", command=lambda ln=lab_number: self.load_lab_work(ln),
-                      bg="#48BB78", fg="#FFFFFF", bd=0, padx=15, pady=5).pack(side=tk.RIGHT)
-            desc = tk.Frame(lab_frame, bg="#2D3748")
+                      bg="#34D399", fg="#FFFFFF", bd=0, padx=15, pady=5).pack(side=tk.RIGHT)
+            desc = tk.Frame(lab_frame, bg="#1C212C")
             desc.pack(fill=tk.X, padx=15, pady=(0, 15))
             objectives_text = "\n".join([f"• {obj}" for obj in lab['objectives'][:2]])
             if len(lab['objectives']) > 2:
                 objectives_text += "\n• ..."
-            tk.Label(desc, text=objectives_text, bg="#2D3748", fg="#CBD5E0", font=("Arial", 9), justify=tk.LEFT,
+            tk.Label(desc, text=objectives_text, bg="#1C212C", fg="#C9D1E0", font=("Segoe UI", 9), justify=tk.LEFT,
                      wraplength=600).pack(anchor='w')
         content.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
         return frame
 
     def create_progress_frame(self, parent):
-        frame = tk.Frame(parent, bg="#1A202C")
+        frame = tk.Frame(parent, bg="#0F1218")
         stats = self.lab_manager.get_student_statistics()
-        tk.Label(frame, text="Прогресс выполнения лабораторных работ", bg="#1A202C", fg="#FFFFFF",
-                 font=("Arial", 16, "bold")).pack(pady=20)
-        stats_frame = tk.Frame(frame, bg="#2D3748", relief=tk.RAISED, bd=1)
+        tk.Label(frame, text="Прогресс выполнения лабораторных работ", bg="#0F1218", fg="#FFFFFF",
+                 font=("Segoe UI", 16, "bold")).pack(pady=20)
+        stats_frame = tk.Frame(frame, bg="#1C212C", relief=tk.FLAT, bd=0,
+                               highlightbackground="#2A3140", highlightthickness=1)
         stats_frame.pack(fill=tk.X, padx=20, pady=10)
         for label, value in [("Всего работ:", stats['total_labs']), ("Выполнено:", stats['completed_labs']),
                              ("Общий балл:", f"{stats['total_score']:.1f}/{stats['max_total_score']:.1f}"),
                              ("Средний процент:", f"{stats['average_percentage']:.1f}%")]:
-            sf = tk.Frame(stats_frame, bg="#2D3748")
+            sf = tk.Frame(stats_frame, bg="#1C212C")
             sf.pack(fill=tk.X, padx=15, pady=5)
-            tk.Label(sf, text=label, bg="#2D3748", fg="#CBD5E0", font=("Arial", 10)).pack(side=tk.LEFT)
-            tk.Label(sf, text=value, bg="#2D3748", fg="#FFFFFF", font=("Arial", 10, "bold")).pack(side=tk.RIGHT)
+            tk.Label(sf, text=label, bg="#1C212C", fg="#C9D1E0", font=("Segoe UI", 10)).pack(side=tk.LEFT)
+            tk.Label(sf, text=value, bg="#1C212C", fg="#FFFFFF", font=("Segoe UI", 10, "bold")).pack(side=tk.RIGHT)
         if stats['lab_details']:
-            details_frame = tk.Frame(frame, bg="#1A202C")
+            details_frame = tk.Frame(frame, bg="#0F1218")
             details_frame.pack(fill=tk.BOTH, expand=True, padx=20, pady=20)
-            ttk.Label(details_frame, text="Детали по работам:", font=("Arial", 12, "bold")).pack(anchor='w', pady=(0, 10))
+            ttk.Label(details_frame, text="Детали по работам:", font=("Segoe UI", 12, "bold")).pack(anchor='w', pady=(0, 10))
             tree = ttk.Treeview(details_frame, columns=("lab", "title", "pct", "grade"), show="headings", height=8)
             tree.heading("lab", text="Работа")
             tree.heading("title", text="Название")

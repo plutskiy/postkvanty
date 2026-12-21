@@ -64,19 +64,19 @@ class BeamSplitterComponent(OpticalComponent):
             canvas.create_rectangle(
                 center_x - 25, center_y - 20,
                 center_x + 25, center_y + 20,
-                fill="#4C51BF", outline="#434190", width=1,
+                fill="#4F46E5", outline="#4338CA", width=1,
                 tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
             )
             
             canvas.create_text(
                 center_x - 15, center_y - 10,
-                text="H", font=("Arial", 10, "bold"),
+                text="H", font=("Segoe UI", 10, "bold"),
                 fill="#FFFFFF",
                 tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
             )
             canvas.create_text(
                 center_x - 15, center_y + 10,
-                text="V", font=("Arial", 10, "bold"),
+                text="V", font=("Segoe UI", 10, "bold"),
                 fill="#FFFFFF",
                 tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
             )
@@ -88,15 +88,15 @@ class BeamSplitterComponent(OpticalComponent):
                 center_x - 20, center_y
             ]
             canvas.create_polygon(
-                points, fill="#4C51BF",
-                outline="#434190", width=1,
+                points, fill="#4F46E5",
+                outline="#4338CA", width=1,
                 tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
             )
             
             ratio_text = f"{self.parameters['splitting_ratio']*100:.0f}/{100-self.parameters['splitting_ratio']*100:.0f}"
             canvas.create_text(
                 center_x, center_y,
-                text=ratio_text, font=("Arial", 8),
+                text=ratio_text, font=("Segoe UI", 8),
                 fill="#FFFFFF",
                 tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
             )
@@ -215,29 +215,29 @@ class AttenuatorComponent(OpticalComponent):
         canvas.create_line(
             center_x - 20, center_y,
             center_x + 20, center_y,
-            fill="#4299E1", width=2,
+            fill="#5B8CFF", width=2,
             tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
         )
         
         canvas.create_line(
             center_x - 10, center_y - 10,
             center_x + 10, center_y + 10,
-            fill="#4299E1", width=1,
+            fill="#5B8CFF", width=1,
             tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
         )
         
         canvas.create_line(
             center_x - 10, center_y + 10,
             center_x + 10, center_y - 10,
-            fill="#4299E1", width=1,
+            fill="#5B8CFF", width=1,
             tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
         )
         
         att_text = f"{self.parameters['attenuation']:.1f} дБ"
         canvas.create_text(
             center_x, center_y + 20,
-            text=att_text, font=("Arial", 8),
-            fill="#CBD5E0",
+            text=att_text, font=("Segoe UI", 8),
+            fill="#C9D1E0",
             tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
         )
     
@@ -329,7 +329,7 @@ class CirculatorComponent(OpticalComponent):
         canvas.create_oval(
             center_x - 20, center_y - 20,
             center_x + 20, center_y + 20,
-            fill="#805AD5", outline="#6B46C1", width=2,
+            fill="#8B5CF6", outline="#7C3AED", width=2,
             tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
         )
         
@@ -349,21 +349,21 @@ class CirculatorComponent(OpticalComponent):
         
         canvas.create_text(
             center_x - 25, center_y - 10,
-            text="1", font=("Arial", 9, "bold"),
+            text="1", font=("Segoe UI", 9, "bold"),
             fill="#FFFFFF",
             tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
         )
         
         canvas.create_text(
             center_x, center_y + 30,
-            text="2", font=("Arial", 9, "bold"),
+            text="2", font=("Segoe UI", 9, "bold"),
             fill="#FFFFFF",
             tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
         )
         
         canvas.create_text(
             center_x + 25, center_y + 10,
-            text="3", font=("Arial", 9, "bold"),
+            text="3", font=("Segoe UI", 9, "bold"),
             fill="#FFFFFF",
             tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
         )

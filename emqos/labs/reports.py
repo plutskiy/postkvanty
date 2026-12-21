@@ -240,6 +240,10 @@ class LabReports:
             "╚══════════════════════════════════════════════════════╝\n"
         )
 
+        callback = getattr(self, "on_show_certificate", None)
+        if callback is not None:
+            callback("Сертификат", cert, lambda: self._save_text_file(cert, f"Сертификат_ЛР{lab_number}.txt"))
+            return
         win = tk.Toplevel()
         win.title("Сертификат")
         win.geometry("600x400")

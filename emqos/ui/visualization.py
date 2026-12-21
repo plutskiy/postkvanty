@@ -36,17 +36,17 @@ class VisualizationEngine:
         self.connection_width = 2
         
         self.colors = {
-            'background': '#1A202C',
-            'grid': '#2D3748',
-            'component': '#2D3748',
-            'component_selected': '#4A5568',
-            'port_input': '#F56565',
-            'port_output': '#48BB78',
-            'connection': '#4299E1',
-            'connection_selected': '#F6E05E',
-            'pulse': '#F6E05E',
-            'pulse_high_power': '#F56565',
-            'text': '#CBD5E0'
+            'background': '#0F1218',
+            'grid': '#1C212C',
+            'component': '#1C212C',
+            'component_selected': '#2A3140',
+            'port_input': '#F87171',
+            'port_output': '#34D399',
+            'connection': '#5B8CFF',
+            'connection_selected': '#FBBF24',
+            'pulse': '#FBBF24',
+            'pulse_high_power': '#F87171',
+            'text': '#C9D1E0'
         }
         
         self.animation_frames = {}
@@ -54,13 +54,16 @@ class VisualizationEngine:
         self.pulse_paths = {}
         self._after_ids = []          # id запланированных after‑вызовов
         
-    def draw_grid(self, width: int, height: int, step: int = 50):
+    def draw_grid(self, width: int, height: int, step: int = 40):
         if not self.grid_enabled:
             return
-        for x in range(0, width, step):
-            self.canvas.create_line(x, 0, x, height, fill=self.colors['grid'], width=1, tags='grid')
-        for y in range(0, height, step):
-            self.canvas.create_line(0, y, width, y, fill=self.colors['grid'], width=1, tags='grid')
+        dot_color = '#252C3B'
+        for x in range(step // 2, width, step):
+            for y in range(step // 2, height, step):
+                self.canvas.create_oval(
+                    x - 1, y - 1, x + 1, y + 1,
+                    fill=dot_color, outline='', tags='grid'
+                )
     
     def draw_component(self, component: OpticalComponent):
         component.draw(self.canvas)
@@ -94,7 +97,7 @@ class VisualizationEngine:
             right_x = x2 - arrow_length * math.cos(angle + math.pi/6)
             right_y = y2 - arrow_length * math.sin(angle + math.pi/6)
             self.canvas.create_polygon(x2, y2, left_x, left_y, right_x, right_y,
-                                       fill=color, outline="#FFFFFF", width=1,
+                                       fill=color, outline="", width=0,
                                        tags=("connection", "conn_line", f"from_{from_id}", f"to_{to_id}",
                                              f"conn_{from_id}_arrow_{line_id}"))
     

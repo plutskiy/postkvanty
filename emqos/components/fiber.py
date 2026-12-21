@@ -77,7 +77,7 @@ class FiberComponent(OpticalComponent):
         canvas.create_line(
             center_x - 30, center_y,
             center_x + 30, center_y,
-            fill="#D69E2E", width=3,
+            fill="#F59E0B", width=3,
             tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
         )
         
@@ -85,13 +85,13 @@ class FiberComponent(OpticalComponent):
         canvas.create_line(
             center_x - 30, center_y - 3,
             center_x + 30, center_y - 3,
-            fill="#B7791F", width=1,
+            fill="#D97706", width=1,
             tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
         )
         canvas.create_line(
             center_x - 30, center_y + 3,
             center_x + 30, center_y + 3,
-            fill="#B7791F", width=1,
+            fill="#D97706", width=1,
             tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
         )
         
@@ -99,8 +99,8 @@ class FiberComponent(OpticalComponent):
         length_text = f"{self.parameters['length']} км"
         canvas.create_text(
             center_x, center_y + 20,
-            text=length_text, font=("Arial", 8),
-            fill="#CBD5E0",
+            text=length_text, font=("Segoe UI", 8),
+            fill="#C9D1E0",
             tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
         )
     

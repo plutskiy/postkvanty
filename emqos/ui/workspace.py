@@ -70,10 +70,10 @@ class SchemeWorkspace:
         x1, y1 = int(wx1 * self.zoom_factor), int(wy1 * self.zoom_factor)
         x2, y2 = int(wx2 * self.zoom_factor), int(wy2 * self.zoom_factor)
         points = self.visualization_engine._calculate_connection_path(x1, y1, x2, y2)
-        line_id = self.canvas.create_line(points, fill="#4299E1", width=2, smooth=True,
+        line_id = self.canvas.create_line(points, fill="#5B8CFF", width=2, smooth=True,
                                           tags=("connection", "conn_line", f"from_{comp1_id}", f"to_{comp2_id}",
                                                 f"conn_{comp1_id}_{port1}_{comp2_id}_{port2}"))
-        self._draw_arrow_head_scaled(points, "#4299E1", line_id, comp1_id, comp2_id)
+        self._draw_arrow_head_scaled(points, "#5B8CFF", line_id, comp1_id, comp2_id)
 
     def _draw_arrow_head_scaled(self, points, color, line_id, from_id, to_id):
         if len(points) >= 4:
@@ -111,7 +111,7 @@ class SchemeWorkspace:
                 self.connecting = True
                 self.connection_start = (clicked.id, port, canvas_x, canvas_y)
                 self.temp_line = self.canvas.create_line(canvas_x, canvas_y, canvas_x, canvas_y,
-                                                        fill="#F6E05E", width=2, dash=(4, 2))
+                                                        fill="#FBBF24", width=2, dash=(4, 2))
         else:
             if self.selected_component and self.selected_component in self.simulation_engine.components:
                 comp = self.simulation_engine.components[self.selected_component]
@@ -170,7 +170,7 @@ class SchemeWorkspace:
                                                   target_comp.id, target_port))
                     self.status_message.config(text="Соединение создано")
                 else:
-                    self.status_message.config(text="Ошибка создания соединения", fg="#F56565")
+                    self.status_message.config(text="Ошибка создания соединения", fg="#F87171")
             if self.temp_line:
                 self.canvas.delete(self.temp_line)
                 self.temp_line = None

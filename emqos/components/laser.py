@@ -60,7 +60,7 @@ class LaserComponent(OpticalComponent):
             canvas.create_rectangle(
                 center_x - 20, center_y - 10,
                 center_x + 20, center_y + 10,
-                fill="#E53E3E", outline="#C53030", width=1,
+                fill="#EF4444", outline="#DC2626", width=1,
                 tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
             )
             
@@ -68,7 +68,7 @@ class LaserComponent(OpticalComponent):
             canvas.create_line(
                 center_x + 20, center_y,
                 center_x + 35, center_y,
-                fill="#F56565", width=2, arrow=tk.LAST,
+                fill="#F87171", width=2, arrow=tk.LAST,
                 tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
             )
     

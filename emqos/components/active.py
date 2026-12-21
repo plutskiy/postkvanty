@@ -52,7 +52,7 @@ class PhaseModulatorComponent(OpticalComponent):
         canvas.create_rectangle(
             center_x - 25, center_y - 10,
             center_x + 25, center_y + 10,
-            fill="#48BB78", outline="#38A169", width=1,
+            fill="#34D399", outline="#10B981", width=1,
             tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
         )
         
@@ -70,8 +70,8 @@ class PhaseModulatorComponent(OpticalComponent):
         phase_text = f"{self.parameters['phase_shift']:.1f} рад"
         canvas.create_text(
             center_x, center_y + 20,
-            text=phase_text, font=("Arial", 8),
-            fill="#CBD5E0",
+            text=phase_text, font=("Segoe UI", 8),
+            fill="#C9D1E0",
             tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
         )
     
@@ -154,7 +154,7 @@ class OpticalAmplifierComponent(OpticalComponent):
         canvas.create_rectangle(
             center_x - 25, center_y - 15,
             center_x + 25, center_y + 15,
-            fill="#9F7AEA", outline="#805AD5", width=1,
+            fill="#A78BFA", outline="#8B5CF6", width=1,
             tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
         )
         
@@ -179,8 +179,8 @@ class OpticalAmplifierComponent(OpticalComponent):
         gain_text = f"{self.parameters['gain']:.1f} дБ"
         canvas.create_text(
             center_x, center_y + 25,
-            text=gain_text, font=("Arial", 8),
-            fill="#CBD5E0",
+            text=gain_text, font=("Segoe UI", 8),
+            fill="#C9D1E0",
             tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
         )
     

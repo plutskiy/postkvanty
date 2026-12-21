@@ -77,7 +77,7 @@ class SPDComponent(OpticalComponent):
         canvas.create_rectangle(
             center_x - 20, center_y - 15,
             center_x + 20, center_y + 15,
-            fill="#F56565", outline="#C53030", width=1,
+            fill="#F87171", outline="#DC2626", width=1,
             tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
         )
         
@@ -93,7 +93,7 @@ class SPDComponent(OpticalComponent):
         canvas.create_line(
             center_x + 20, center_y,
             center_x + 30, center_y,
-            fill="#48BB78", width=2,
+            fill="#34D399", width=2,
             tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
         )
         

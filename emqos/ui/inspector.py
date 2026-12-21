@@ -11,48 +11,48 @@ class ComponentInspector:
     """Панели свойств компонентов и метрик симуляции."""
 
     def create_properties_tab(self, parent):
-        self.props_container = tk.Frame(parent, bg="#1A202C")
+        self.props_container = tk.Frame(parent, bg="#0F1218")
         self.props_container.pack(fill=tk.BOTH, expand=True)
         scrollbar = ttk.Scrollbar(self.props_container)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        self.props_canvas = tk.Canvas(self.props_container, bg="#1A202C", highlightthickness=0,
+        self.props_canvas = tk.Canvas(self.props_container, bg="#0F1218", highlightthickness=0,
                                       yscrollcommand=scrollbar.set)
         self.props_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar.config(command=self.props_canvas.yview)
-        self.props_frame = tk.Frame(self.props_canvas, bg="#1A202C")
+        self.props_frame = tk.Frame(self.props_canvas, bg="#0F1218")
         self.props_canvas.create_window((0, 0), window=self.props_frame, anchor="nw")
         self.no_selection_label = tk.Label(self.props_frame, text="Выберите компонент для просмотра свойств",
-                                           bg="#1A202C", fg="#718096", font=("Arial", 10, "italic"))
+                                           bg="#0F1218", fg="#7D869B", font=("Segoe UI", 10, "italic"))
         self.no_selection_label.pack(pady=50)
         self.props_frame.bind("<Configure>",
                               lambda e: self.props_canvas.configure(scrollregion=self.props_canvas.bbox("all")))
 
     def create_metrics_tab(self, parent):
-        self.metrics_container = tk.Frame(parent, bg="#1A202C")
+        self.metrics_container = tk.Frame(parent, bg="#0F1218")
         self.metrics_container.pack(fill=tk.BOTH, expand=True)
         scrollbar = ttk.Scrollbar(self.metrics_container)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        self.metrics_canvas = tk.Canvas(self.metrics_container, bg="#1A202C", highlightthickness=0,
+        self.metrics_canvas = tk.Canvas(self.metrics_container, bg="#0F1218", highlightthickness=0,
                                         yscrollcommand=scrollbar.set)
         self.metrics_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar.config(command=self.metrics_canvas.yview)
-        self.metrics_frame = tk.Frame(self.metrics_canvas, bg="#1A202C")
+        self.metrics_frame = tk.Frame(self.metrics_canvas, bg="#0F1218")
         self.metrics_canvas.create_window((0, 0), window=self.metrics_frame, anchor="nw")
         self.no_metrics_label = tk.Label(self.metrics_frame, text="Запустите симуляцию для сбора метрик",
-                                         bg="#1A202C", fg="#718096", font=("Arial", 10, "italic"))
+                                         bg="#0F1218", fg="#7D869B", font=("Segoe UI", 10, "italic"))
         self.no_metrics_label.pack(pady=50)
         self.metrics_frame.bind("<Configure>",
                                 lambda e: self.metrics_canvas.configure(scrollregion=self.metrics_canvas.bbox("all")))
 
     def create_system_tab(self, parent):
-        frame = tk.Frame(parent, bg="#1A202C")
+        frame = tk.Frame(parent, bg="#0F1218")
         metrics_frame = ttk.LabelFrame(frame, text="Системные метрики", padding=10)
         metrics_frame.pack(fill=tk.X, padx=10, pady=10)
         self.system_metrics_labels = {}
         for label, key in [("Компонентов:", "total_components"), ("Активных компонентов:", "active_components"),
                            ("Соединений:", "total_connections"), ("Шагов симуляции:", "simulation_steps"),
                            ("Коэффициент реального времени:", "real_time_factor")]:
-            lbl_frame = tk.Frame(metrics_frame, bg="#1A202C")
+            lbl_frame = tk.Frame(metrics_frame, bg="#0F1218")
             lbl_frame.pack(fill=tk.X, pady=2)
             ttk.Label(lbl_frame, text=label, width=25).pack(side=tk.LEFT)
             self.system_metrics_labels[key] = ttk.Label(lbl_frame, text="0")
@@ -62,12 +62,12 @@ class ComponentInspector:
         mem_frame.pack(fill=tk.X, padx=10, pady=10)
         self.memory_label = ttk.Label(mem_frame, text="Память: загрузка...")
         self.memory_label.pack()
-        tk.Button(mem_frame, text="Очистить кэш", command=self.clear_cache, bg="#F56565", fg="#FFFFFF", bd=0,
+        tk.Button(mem_frame, text="Очистить кэш", command=self.clear_cache, bg="#F87171", fg="#FFFFFF", bd=0,
                   padx=15, pady=5).pack(pady=5)
         ttk.Separator(frame, orient=tk.HORIZONTAL).pack(fill=tk.X, padx=10, pady=10)
         info_frame = ttk.LabelFrame(frame, text="Информация о симуляции", padding=10)
         info_frame.pack(fill=tk.X, padx=10, pady=10)
-        self.simulation_info_text = tk.Text(info_frame, height=8, bg="#2D3748", fg="#CBD5E0", font=("Courier", 9),
+        self.simulation_info_text = tk.Text(info_frame, height=8, bg="#1C212C", fg="#C9D1E0", font=("Consolas", 9),
                                             wrap=tk.WORD)
         scrollbar = ttk.Scrollbar(info_frame, command=self.simulation_info_text.yview)
         self.simulation_info_text.configure(yscrollcommand=scrollbar.set)
@@ -110,12 +110,12 @@ class ComponentInspector:
 
     def update_properties_panel(self, component):
         self._clear_props_frame()
-        title_frame = tk.Frame(self.props_frame, bg="#2D3748")
+        title_frame = tk.Frame(self.props_frame, bg="#1C212C")
         title_frame.pack(fill=tk.X, pady=(0, 10))
-        tk.Label(title_frame, text=f"{component.type} - {component.id}", bg="#2D3748", fg="#FFFFFF",
-                font=("Arial", 12, "bold")).pack(pady=10)
+        tk.Label(title_frame, text=f"{component.type} - {component.id}", bg="#1C212C", fg="#FFFFFF",
+                font=("Segoe UI", 12, "bold")).pack(pady=10)
 
-        main_frame = tk.Frame(self.props_frame, bg="#1A202C")
+        main_frame = tk.Frame(self.props_frame, bg="#0F1218")
         main_frame.pack(fill=tk.X, padx=10)
         row = 0
 
@@ -167,12 +167,12 @@ class ComponentInspector:
                 row += 1
 
         # Кнопки действий
-        btn_frame = tk.Frame(self.props_frame, bg="#1A202C")
+        btn_frame = tk.Frame(self.props_frame, bg="#0F1218")
         btn_frame.pack(fill=tk.X, pady=20)
-        for text, cmd, color in [("Удалить", self.delete_selected, "#F56565"),
-                                ("Дублировать", self.duplicate_component, "#4299E1"),
-                                ("Повернуть", self.rotate_component, "#48BB78"),
-                                ("Отобразить", self.mirror_component, "#ED8936")]:
+        for text, cmd, color in [("Удалить", self.delete_selected, "#F87171"),
+                                ("Дублировать", self.duplicate_component, "#5B8CFF"),
+                                ("Повернуть", self.rotate_component, "#34D399"),
+                                ("Отобразить", self.mirror_component, "#FB923C")]:
             tk.Button(btn_frame, text=text, command=cmd, bg=color, fg="#FFFFFF", bd=0, padx=15, pady=5).pack(side=tk.LEFT, padx=5)
 
         self.props_canvas.configure(scrollregion=self.props_canvas.bbox("all"))
@@ -182,19 +182,19 @@ class ComponentInspector:
         self.update_properties_panel(component)
 
     def create_property_widget(self, parent, label, units, row, col, widget_type="entry", var=None, callback=None, readonly=False):
-        frame = tk.Frame(parent, bg="#1A202C")
+        frame = tk.Frame(parent, bg="#0F1218")
         frame.grid(row=row, column=col, sticky='ew', pady=5)
-        tk.Label(frame, text=label, bg="#1A202C", fg="#CBD5E0", font=("Arial", 9), anchor='w').pack(side=tk.LEFT, padx=(0, 10))
+        tk.Label(frame, text=label, bg="#0F1218", fg="#C9D1E0", font=("Segoe UI", 9), anchor='w').pack(side=tk.LEFT, padx=(0, 10))
 
         if widget_type == "entry":
             state = 'readonly' if readonly else 'normal'
-            entry = tk.Entry(frame, textvariable=var, state=state, bg="#2D3748", fg="#CBD5E0", bd=1, width=15)
+            entry = tk.Entry(frame, textvariable=var, state=state, bg="#1C212C", fg="#C9D1E0", bd=1, width=15)
             entry.pack(side=tk.LEFT)
             if callback and not readonly:
                 var.trace_add('write', lambda *a: self._safe_str_callback(var, callback))
 
         elif widget_type == "checkbox":
-            tk.Checkbutton(frame, variable=var, bg="#1A202C").pack(side=tk.LEFT)
+            tk.Checkbutton(frame, variable=var, bg="#0F1218").pack(side=tk.LEFT)
             if callback:
                 var.trace_add('write', lambda *a: callback(var.get()))
 
@@ -207,7 +207,7 @@ class ComponentInspector:
 
         # Числовые поля: используем Entry с ручным форматированием и обновлением при потере фокуса
         elif widget_type == "numeric":
-            entry = tk.Entry(frame, bg="#2D3748", fg="#CBD5E0", bd=1, width=15)
+            entry = tk.Entry(frame, bg="#1C212C", fg="#C9D1E0", bd=1, width=15)
             entry.pack(side=tk.LEFT)
             # сохраняем ссылки для доступа из callback
             frame.entry = entry
@@ -253,7 +253,7 @@ class ComponentInspector:
                         display_units = "мВт"
                     else:
                         display_units = units
-                    tk.Label(frame, text=display_units, bg="#1A202C", fg="#718096", font=("Arial", 8)).pack(side=tk.LEFT, padx=(5, 0))
+                    tk.Label(frame, text=display_units, bg="#0F1218", fg="#7D869B", font=("Segoe UI", 8)).pack(side=tk.LEFT, padx=(5, 0))
 
     def _safe_str_callback(self, var, callback):
         try:
@@ -359,15 +359,15 @@ class ComponentInspector:
         self._clear_metrics_frame()
         self.current_metrics_comp = comp.id
         self.metric_labels.clear()
-        title_frame = tk.Frame(self.metrics_frame, bg="#2D3748")
+        title_frame = tk.Frame(self.metrics_frame, bg="#1C212C")
         title_frame.pack(fill=tk.X, pady=(0, 10))
-        tk.Label(title_frame, text=f"Метрики: {comp.type}", bg="#2D3748", fg="#FFFFFF",
-                 font=("Arial", 12, "bold")).pack(pady=10)
+        tk.Label(title_frame, text=f"Метрики: {comp.type}", bg="#1C212C", fg="#FFFFFF",
+                 font=("Segoe UI", 12, "bold")).pack(pady=10)
         metrics = comp.get_performance_metrics()
         if not metrics:
-            tk.Label(self.metrics_frame, text="Нет данных метрик", bg="#1A202C", fg="#718096").pack(pady=50)
+            tk.Label(self.metrics_frame, text="Нет данных метрик", bg="#0F1218", fg="#7D869B").pack(pady=50)
             return
-        main_frame = tk.Frame(self.metrics_frame, bg="#1A202C")
+        main_frame = tk.Frame(self.metrics_frame, bg="#0F1218")
         main_frame.pack(fill=tk.X, padx=10)
         row = 0
         for metric_name, values in metrics.items():
@@ -375,14 +375,14 @@ class ComponentInspector:
             last_val = values[-1]
             formatted = self.format_metric_value(metric_name, last_val)
             units = self.get_metric_units(metric_name)
-            mf = tk.Frame(main_frame, bg="#1A202C")
+            mf = tk.Frame(main_frame, bg="#0F1218")
             mf.grid(row=row, column=0, sticky='ew', pady=2)
             tk.Label(mf, text=metric_name.replace('_', ' ').title(),
-                     bg="#1A202C", fg="#CBD5E0", font=("Arial", 9), anchor='w', width=25).pack(side=tk.LEFT)
-            val_label = tk.Label(mf, text=formatted, bg="#1A202C", fg="#48BB78", font=("Arial", 9, "bold"))
+                     bg="#0F1218", fg="#C9D1E0", font=("Segoe UI", 9), anchor='w', width=25).pack(side=tk.LEFT)
+            val_label = tk.Label(mf, text=formatted, bg="#0F1218", fg="#34D399", font=("Segoe UI", 9, "bold"))
             val_label.pack(side=tk.LEFT, padx=(10, 5))
             if units:
-                tk.Label(mf, text=units, bg="#1A202C", fg="#718096", font=("Arial", 8)).pack(side=tk.LEFT)
+                tk.Label(mf, text=units, bg="#0F1218", fg="#7D869B", font=("Segoe UI", 8)).pack(side=tk.LEFT)
             self.metric_labels[metric_name] = {'value': val_label}
             row += 1
 

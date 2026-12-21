@@ -59,7 +59,7 @@ class PowerMeterComponent(OpticalComponent):
         canvas.create_rectangle(
             center_x - 25, center_y - 15,
             center_x + 25, center_y + 15,
-            fill="#38A169", outline="#2F855A", width=1,
+            fill="#10B981", outline="#059669", width=1,
             tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
         )
         
@@ -74,7 +74,7 @@ class PowerMeterComponent(OpticalComponent):
             reading = f"{self.state['current_power_dbm']:.1f} дБм"
             canvas.create_text(
                 center_x, center_y,
-                text=reading, font=("Arial", 9),
+                text=reading, font=("Segoe UI", 9),
                 fill="#000000",
                 tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
             )
@@ -223,7 +223,7 @@ class SpectrumAnalyzerComponent(OpticalComponent):
         canvas.create_rectangle(
             center_x - 25, center_y - 15,
             center_x + 25, center_y + 15,
-            fill="#319795", outline="#2C7A7B", width=1,
+            fill="#14B8A6", outline="#0F766E", width=1,
             tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
         )
         
@@ -240,14 +240,14 @@ class SpectrumAnalyzerComponent(OpticalComponent):
             canvas.create_line(
                 x, center_y - height,
                 x, center_y,
-                fill="#81E6D9", width=2,
+                fill="#5EEAD4", width=2,
                 tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
             )
         
         canvas.create_text(
             center_x, center_y + 20,
-            text="Спектр", font=("Arial", 8),
-            fill="#CBD5E0",
+            text="Спектр", font=("Segoe UI", 8),
+            fill="#C9D1E0",
             tags=("comp", f"comp_{self.id}", f"icon_{self.id}")
         )
     

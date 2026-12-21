@@ -95,16 +95,23 @@ class OpticalComponent(ABC, Observable):
     def draw(self, canvas: Canvas):
         """Отрисовка компонента на canvas с правильными тегами"""
         # Определение цветов в зависимости от состояния
-        fill_color = "#2D3748" if not self.selected else "#4A5568"
-        outline_color = "#63B3ED" if not self.selected else "#F6AD55"
-        outline_width = 2 if not self.selected else 3
+        fill_color = "#1C212C" if not self.selected else "#242B3A"
+        header_color = "#232A38" if not self.selected else "#2D364A"
+        outline_color = "#3A465C" if not self.selected else "#FBBF24"
+        outline_width = 1 if not self.selected else 2
         
-        # Отрисовка тела компонента
+        # Отрисовка тела компонента (карточка с заголовком)
         canvas.create_rectangle(
             self.x, self.y, 
             self.x + self.width, self.y + self.height,
             fill=fill_color, outline=outline_color,
             width=outline_width, tags=("comp", f"comp_{self.id}", f"component_{self.id}")
+        )
+        canvas.create_rectangle(
+            self.x + outline_width, self.y + outline_width,
+            self.x + self.width - outline_width, self.y + 24,
+            fill=header_color, outline="",
+            tags=("comp", f"comp_{self.id}", f"component_{self.id}")
         )
         
         # Отрисовка иконки
@@ -112,40 +119,40 @@ class OpticalComponent(ABC, Observable):
         
         # Отрисовка метки типа
         canvas.create_text(
-            self.x + self.width // 2, self.y + 15,
-            text=self.type, font=("Arial", 9, "bold"),
-            fill="#FFFFFF", tags=("comp", f"comp_{self.id}", f"label_{self.id}")
+            self.x + self.width // 2, self.y + 13,
+            text=self.type, font=("Segoe UI", 9, "bold"),
+            fill="#F1F5F9", tags=("comp", f"comp_{self.id}", f"label_{self.id}")
         )
         
         # Отрисовка пользовательской метки
         canvas.create_text(
-            self.x + self.width // 2, self.y + self.height - 15,
-            text=self.label, font=("Arial", 8),
-            fill="#CBD5E0", tags=("comp", f"comp_{self.id}", f"label_{self.id}")
+            self.x + self.width // 2, self.y + self.height - 14,
+            text=self.label, font=("Segoe UI", 8),
+            fill="#94A3B8", tags=("comp", f"comp_{self.id}", f"label_{self.id}")
         )
         
         # Отрисовка портов
         for port_name, port_info in self.ports.items():
             x, y = self.get_port_position(port_name)
-            port_color = "#48BB78" if port_info['type'] == 'output' else "#F56565"
+            port_color = "#34D399" if port_info['type'] == 'output' else "#F87171"
             canvas.create_oval(
                 x-5, y-5, x+5, y+5,
-                fill=port_color, outline="#FFFFFF",
+                fill=port_color, outline="#0F1218",
                 width=1, tags=("comp", f"comp_{self.id}", f"port_{self.id}_{port_name}")
             )
             
-            # Подписи портов
+            # Подписи портов (над линией связи, чтобы не перекрывать стрелки)
             if port_info['type'] == 'input':
                 canvas.create_text(
-                    x-10, y, text=port_name,
-                    font=("Arial", 7), anchor="e",
-                    fill="#CBD5E0", tags=("comp", f"comp_{self.id}", f"port_label_{self.id}_{port_name}")
+                    x-7, y-9, text=port_name,
+                    font=("Segoe UI", 7), anchor="e",
+                    fill="#94A3B8", tags=("comp", f"comp_{self.id}", f"port_label_{self.id}_{port_name}")
                 )
             else:
                 canvas.create_text(
-                    x+10, y, text=port_name,
-                    font=("Arial", 7), anchor="w",
-                    fill="#CBD5E0", tags=("comp", f"comp_{self.id}", f"port_label_{self.id}_{port_name}")
+                    x+7, y-9, text=port_name,
+                    font=("Segoe UI", 7), anchor="w",
+                    fill="#94A3B8", tags=("comp", f"comp_{self.id}", f"port_label_{self.id}_{port_name}")
                 )
     
     @abstractmethod

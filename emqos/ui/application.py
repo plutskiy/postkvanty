@@ -39,12 +39,15 @@ class MainApplication(
         self.root.title("EMQOS 4.0 - Модернизированный симулятор оптических схем")
         self.root.minsize(1100, 700)
         self.root.geometry(f"1400x{min(900, self.root.winfo_screenheight() - 90)}")
-        self.root.configure(bg="#1A202C")
+        self.root.configure(bg="#0F1218")
         self.root.protocol("WM_DELETE_WINDOW", self.on_closing)
         
         self.simulation_engine = SimulationEngine()
         self.visualization_engine = None
         self.lab_manager = None
+        self.student_name = ""
+        self.student_group = ""
+        self._student_overlay = None
         
         self.selected_component = None
         self.dragging = False
@@ -79,10 +82,17 @@ class MainApplication(
         self.initialize_engines()
         self.setup_bindings()
         self.start_periodic_updates()
+        self.show_student_overlay()
 
     def initialize_engines(self):
         self.visualization_engine = VisualizationEngine(self.canvas)
         self.lab_manager = LabWorkManager(self.simulation_engine, self.visualization_engine)
+        self.lab_manager.on_lab_instructions = lambda _lab: self.refresh_lab_guide()
+        self.lab_manager.on_lab_started = lambda n, lab: self.status_message.config(
+            text=f"ЛР{n} начата: {lab['title']}"
+        )
+        self.lab_manager.on_show_plot = self._show_plot
+        self.lab_manager.on_show_certificate = self.show_certificate_inline
         self.simulation_engine.add_event_listener(self.on_simulation_event)
         self.visualization_engine.start_animation()
         self.update_component_list()
@@ -177,14 +187,14 @@ class MainApplication(
                     self.update_system_metrics()
                     self.update_simulation_info(data)
                 elif event_type in ('simulation_completed', 'simulation_stopped'):
-                    self.status_indicator.config(fg="#48BB78" if event_type == 'simulation_completed' else "#F56565")
+                    self.status_indicator.config(fg="#34D399" if event_type == 'simulation_completed' else "#F87171")
                     self.progress_bar.stop()
                     self.update_simulation_time()
                     self.status_message.config(text="Симуляция завершена" if event_type == 'simulation_completed' else "Симуляция остановлена")
                 elif event_type == 'simulation_error':
                     error = data.get('error', data) if isinstance(data, dict) else data
-                    self.status_message.config(text=f"Ошибка симуляции: {error}", fg="#F56565")
-                    self.status_indicator.config(fg="#F56565")
+                    self.status_message.config(text=f"Ошибка симуляции: {error}", fg="#F87171")
+                    self.status_indicator.config(fg="#F87171")
                     self.progress_bar.stop()
                 elif event_type == 'component_updated':
                     if self.selected_component == data.get('component_id'):
@@ -208,21 +218,21 @@ class MainApplication(
                 logger.warning("Неверные параметры запуска: %s", error)
                 self.status_message.config(text=str(error))
                 return
-        self.status_indicator.config(fg="#F6E05E")
+        self.status_indicator.config(fg="#FBBF24")
         self.progress_bar.start(10)
         self.status_message.config(text="Симуляция запущена")
 
     def pause_simulation(self):
         if self.simulation_engine.is_running and not self.simulation_engine.paused:
             self.simulation_engine.pause_simulation()
-            self.status_indicator.config(fg="#ED8936")
+            self.status_indicator.config(fg="#FB923C")
             self.progress_bar.stop()
             self.status_message.config(text="Симуляция на паузе")
 
     def stop_simulation(self):
         if self.simulation_engine.is_running:
             finished = self.simulation_engine.stop_simulation()
-            self.status_indicator.config(fg="#F56565")
+            self.status_indicator.config(fg="#F87171")
             self.progress_bar.stop()
             self.status_message.config(text="Симуляция остановлена" if finished else "Остановка симуляции")
 
@@ -243,7 +253,7 @@ class MainApplication(
         self.canvas.delete("all")
         self.redraw_all()
         self.visualization_engine.start_animation()
-        self.status_indicator.config(fg="#48BB78")
+        self.status_indicator.config(fg="#34D399")
         self.progress_bar.stop()
         self.sim_time_label.config(text="0.0 с")
         self.step_label.config(text="0")
@@ -251,36 +261,41 @@ class MainApplication(
         self.update_readouts()
 
     def simulation_settings(self):
-        win = tk.Toplevel(self.root)
-        win.title("Настройки симуляции")
-        win.geometry("400x500")
-        win.configure(bg="#1A202C")
-        frame = tk.Frame(win, bg="#1A202C", padx=20, pady=20)
-        frame.pack(fill=tk.BOTH, expand=True)
-        ttk.Label(frame, text="Параметры симуляции", font=("Arial", 12, "bold")).pack(anchor='w', pady=(0, 20))
+        frame, close = self.open_inline_modal("Настройки симуляции", max_width=440, max_height=460)
+        inner = tk.Frame(frame, bg="#0F1218", padx=24, pady=18)
+        inner.pack(fill=tk.BOTH, expand=True)
+        ttk.Label(inner, text="Параметры симуляции", font=("Segoe UI Semibold", 11)).pack(anchor='w', pady=(0, 10))
         step_var = tk.DoubleVar(value=self.simulation_engine.time_step)
-        tk.Scale(frame, from_=1e-12, to=1e-6, resolution=1e-9, variable=step_var, orient=tk.HORIZONTAL,
-                 label="Шаг (с)").pack(fill=tk.X)
+        tk.Scale(inner, from_=1e-12, to=1e-6, resolution=1e-9, variable=step_var, orient=tk.HORIZONTAL,
+                 label="Шаг (с)", bg="#0F1218", fg="#C9D1E0", troughcolor="#1C212C",
+                 highlightthickness=0).pack(fill=tk.X, pady=3)
         speed_var = tk.DoubleVar(value=self.simulation_engine.simulation_speed)
-        tk.Scale(frame, from_=0.1, to=10, resolution=0.1, variable=speed_var, orient=tk.HORIZONTAL,
-                 label="Скорость симуляции").pack(fill=tk.X)
+        tk.Scale(inner, from_=0.1, to=10, resolution=0.1, variable=speed_var, orient=tk.HORIZONTAL,
+                 label="Скорость симуляции", bg="#0F1218", fg="#C9D1E0", troughcolor="#1C212C",
+                 highlightthickness=0).pack(fill=tk.X, pady=3)
         max_time_var = tk.DoubleVar(value=self.simulation_engine.max_simulation_time)
-        tk.Scale(frame, from_=0.1, to=3600, resolution=1.0, variable=max_time_var, orient=tk.HORIZONTAL,
-                 label="Макс. время (с)").pack(fill=tk.X)
-        ttk.Separator(frame, orient=tk.HORIZONTAL).pack(fill=tk.X, pady=20)
-        ttk.Label(frame, text="Визуализация", font=("Arial", 12, "bold")).pack(anchor='w', pady=(0, 10))
+        tk.Scale(inner, from_=0.1, to=3600, resolution=1.0, variable=max_time_var, orient=tk.HORIZONTAL,
+                 label="Макс. время (с)", bg="#0F1218", fg="#C9D1E0", troughcolor="#1C212C",
+                 highlightthickness=0).pack(fill=tk.X, pady=3)
+        ttk.Separator(inner, orient=tk.HORIZONTAL).pack(fill=tk.X, pady=14)
+        ttk.Label(inner, text="Визуализация", font=("Segoe UI Semibold", 11)).pack(anchor='w', pady=(0, 6))
         anim_var = tk.DoubleVar(value=self.visualization_engine.pulse_animation_speed)
-        tk.Scale(frame, from_=0.1, to=5, resolution=0.1, variable=anim_var, orient=tk.HORIZONTAL,
-                 label="Скорость анимации").pack(fill=tk.X)
+        tk.Scale(inner, from_=0.1, to=5, resolution=0.1, variable=anim_var, orient=tk.HORIZONTAL,
+                 label="Скорость анимации", bg="#0F1218", fg="#C9D1E0", troughcolor="#1C212C",
+                 highlightthickness=0).pack(fill=tk.X, pady=3)
+
         def apply():
             self.simulation_engine.time_step = step_var.get()
             self.simulation_engine.simulation_speed = speed_var.get()
             self.simulation_engine.max_simulation_time = max_time_var.get()
             self.visualization_engine.pulse_animation_speed = anim_var.get()
-            win.destroy()
+            close()
             self.status_message.config(text="Настройки применены")
-        ttk.Button(frame, text="Применить", command=apply).pack(side=tk.RIGHT, padx=5)
-        ttk.Button(frame, text="Отмена", command=win.destroy).pack(side=tk.RIGHT)
+
+        btn_row = tk.Frame(inner, bg="#0F1218")
+        btn_row.pack(side=tk.BOTTOM, fill=tk.X, pady=(16, 0))
+        ttk.Button(btn_row, text="Применить", style="Accent.TButton", command=apply).pack(side=tk.RIGHT, padx=(8, 0))
+        ttk.Button(btn_row, text="Отмена", command=close).pack(side=tk.RIGHT)
 
     def on_closing(self):
         logger.info("Закрытие приложения")

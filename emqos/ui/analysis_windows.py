@@ -12,51 +12,61 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolb
 from emqos.components.active import PhaseModulatorComponent
 from emqos.components.detector import SPDComponent
 from emqos.components.instruments import SpectrumAnalyzerComponent
+from emqos.ui.widgets import ModernButton
 
 
 class AnalysisWindows:
     """Вкладка анализа, окна графиков и измерений."""
 
     def create_analysis_tab(self, parent):
-        frame = tk.Frame(parent, bg="#1A202C")
+        frame = tk.Frame(parent, bg="#0F1218")
         analysis_buttons = [
-            ("📈 График мощности", self.show_power_plot),
-            ("📊 Спектральный анализ", self.show_spectrum_plot),
-            ("⏱ Временной анализ", self.show_temporal_analysis),
-            ("📉 Анализ ошибок", self.show_error_analysis),
-            ("🔍 Детальный анализ", self.show_data_analysis)
+            ("График мощности", "#34D399", self.show_power_plot),
+            ("Спектральный анализ", "#5B8CFF", self.show_spectrum_plot),
+            ("Временной анализ", "#FBBF24", self.show_temporal_analysis),
+            ("Анализ ошибок", "#F87171", self.show_error_analysis),
+            ("Детальный анализ", "#A78BFA", self.show_data_analysis),
         ]
-        for text, command in analysis_buttons:
-            btn = tk.Button(frame, text=text, command=command, bg="#2D3748", fg="#CBD5E0", bd=1, relief=tk.RAISED,
-                            padx=10, pady=5, width=25, anchor='w')
-            btn.pack(pady=5, padx=10)
-            btn.bind("<Enter>", lambda e, b=btn: b.config(bg="#4A5568"))
-            btn.bind("<Leave>", lambda e, b=btn: b.config(bg="#2D3748"))
+        for text, dot_color, command in analysis_buttons:
+            ModernButton(
+                frame, text=text, accent_dot=dot_color, command=command,
+                width=260, height=34, radius=7,
+            ).pack(pady=3, padx=12)
         ttk.Separator(frame, orient=tk.HORIZONTAL).pack(fill=tk.X, pady=10)
-        ttk.Label(frame, text="Быстрый анализ:", font=("Arial", 9, "bold")).pack(anchor='w', padx=10, pady=5)
-        comp_frame = tk.Frame(frame, bg="#1A202C")
+        ttk.Label(frame, text="Быстрый анализ:", font=("Segoe UI", 9, "bold")).pack(anchor='w', padx=10, pady=5)
+        comp_frame = tk.Frame(frame, bg="#0F1218")
         comp_frame.pack(fill=tk.X, padx=10, pady=5)
         ttk.Label(comp_frame, text="Компонент:").pack(side=tk.LEFT, padx=(0, 5))
         self.analysis_combo = ttk.Combobox(comp_frame, state="readonly", width=20)
         self.analysis_combo.pack(side=tk.LEFT)
-        ttk.Label(frame, text="Тип анализа:", font=("Arial", 9, "bold")).pack(anchor='w', padx=10, pady=(10, 5))
+        ttk.Label(frame, text="Тип анализа:", font=("Segoe UI", 9, "bold")).pack(anchor='w', padx=10, pady=(10, 5))
         analysis_type = tk.StringVar(value="power")
         for text, value in [("Мощность", "power"), ("Спектр", "spectrum"), ("Время", "temporal"),
                             ("Ошибки", "errors")]:
             ttk.Radiobutton(frame, text=text, variable=analysis_type, value=value).pack(anchor='w', padx=20)
-        tk.Button(frame, text="Выполнить анализ",
-                  command=lambda: self.quick_analysis(self.analysis_combo.get(), analysis_type.get()),
-                  bg="#4299E1", fg="#FFFFFF", bd=0, padx=20, pady=8).pack(pady=20)
+        ModernButton(
+            frame, text="Выполнить анализ",
+            command=lambda: self.quick_analysis(self.analysis_combo.get(), analysis_type.get()),
+            width=220, height=36, radius=7, anchor="center", bold=True,
+            fill="#4F7DF0", hover_fill="#5B8CFF", press_fill="#3E6AD8",
+            border="#5B8CFF", hover_border="#7AA2FF", fg="#FFFFFF",
+        ).pack(pady=18)
         frame.pack(fill=tk.BOTH, expand=True)
 
-    def _show_plot(self, fig, title):
-        """Отображает matplotlib фигуру в отдельном окне Tkinter."""
-        top = tk.Toplevel(self.root)
-        top.title(title)
-        canvas = FigureCanvasTkAgg(fig, top)
+    def _show_plot(self, fig, title, save_callback=None):
+        """Отображает matplotlib фигуру внутри главного окна."""
+        body, _close = self.open_inline_modal(title, fill=True)
+        if save_callback:
+            bar = tk.Frame(body, bg="#0F1218")
+            bar.pack(side=tk.BOTTOM, fill=tk.X, padx=10, pady=6)
+            ModernButton(bar, text="Сохранить график", command=save_callback,
+                         width=160, height=30, radius=6, anchor="center",
+                         fill="#4F7DF0", hover_fill="#5B8CFF", press_fill="#3E6AD8",
+                         border="#5B8CFF", hover_border="#7AA2FF", fg="#FFFFFF").pack(side=tk.RIGHT)
+        canvas = FigureCanvasTkAgg(fig, body)
         canvas.draw()
         canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
-        toolbar = NavigationToolbar2Tk(canvas, top)
+        toolbar = NavigationToolbar2Tk(canvas, body)
         toolbar.update()
 
     def update_component_list(self):
@@ -201,11 +211,8 @@ class AnalysisWindows:
         self.add_component(SpectrumAnalyzerComponent)
 
     def show_data_analysis(self):
-        """Расширенное окно анализа: SPD, QBER, скорость счёта SPD, отладка, экспорт."""
-        top = tk.Toplevel(self.root)
-        top.title("Анализ данных")
-        top.geometry("1050x800")
-        top.configure(bg="#1A202C")
+        """Расширенная панель анализа внутри главного окна: SPD, QBER, отладка, экспорт."""
+        top, _close = self.open_inline_modal("Анализ данных", fill=True)
 
         if not hasattr(self, 'qber_history'):
             self.qber_history = []
@@ -239,12 +246,12 @@ class AnalysisWindows:
         nb.add(spd_tab, text="SPD")
         spd_list_frame = ttk.Frame(spd_tab)
         spd_list_frame.pack(fill=tk.X, padx=10, pady=5)
-        ttk.Label(spd_list_frame, text="Детекторы:", font=("Arial", 10, "bold")).pack(side=tk.LEFT)
+        ttk.Label(spd_list_frame, text="Детекторы:", font=("Segoe UI", 10, "bold")).pack(side=tk.LEFT)
         spd_combo = ttk.Combobox(spd_list_frame, state="readonly", width=25)
         spd_combo.pack(side=tk.LEFT, padx=10)
         ttk.Button(spd_list_frame, text="Обновить", command=lambda: refresh_spd_list()).pack(side=tk.LEFT)
 
-        spd_data_text = tk.Text(spd_tab, height=15, bg="#2D3748", fg="#CBD5E0", font=("Courier", 10), wrap=tk.WORD)
+        spd_data_text = tk.Text(spd_tab, height=15, bg="#1C212C", fg="#C9D1E0", font=("Consolas", 10), wrap=tk.WORD)
         spd_data_text.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
         make_text_copyable(spd_data_text)
 
@@ -296,7 +303,7 @@ class AnalysisWindows:
         # ================== Вкладка QBER ==================
         qber_tab = ttk.Frame(nb)
         nb.add(qber_tab, text="QBER (BB84)")
-        qber_text = tk.Text(qber_tab, height=15, bg="#2D3748", fg="#CBD5E0", font=("Courier", 10), wrap=tk.WORD)
+        qber_text = tk.Text(qber_tab, height=15, bg="#1C212C", fg="#C9D1E0", font=("Consolas", 10), wrap=tk.WORD)
         qber_text.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
         make_text_copyable(qber_text)
 
@@ -406,7 +413,7 @@ class AnalysisWindows:
             _cancel_qber_after()
             self._safe_destroy(top)
 
-        top.protocol("WM_DELETE_WINDOW", on_close)
+        self._inline_on_close_handler = on_close
 
         def _on_top_destroy_qber(event):
             if event.widget is not top:
@@ -422,7 +429,7 @@ class AnalysisWindows:
         # ================== Вкладка Состояния BB84 ==================
         state_tab = ttk.Frame(nb)
         nb.add(state_tab, text="Состояния BB84")
-        state_text = tk.Text(state_tab, height=15, bg="#2D3748", fg="#CBD5E0", font=("Courier", 10), wrap=tk.WORD)
+        state_text = tk.Text(state_tab, height=15, bg="#1C212C", fg="#C9D1E0", font=("Consolas", 10), wrap=tk.WORD)
         state_text.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
         make_text_copyable(state_text)
 
@@ -474,7 +481,7 @@ class AnalysisWindows:
         # ================== Вкладка Отладка SPD ==================
         debug_tab = ttk.Frame(nb)
         nb.add(debug_tab, text="Отладка SPD")
-        debug_text = tk.Text(debug_tab, height=15, bg="#2D3748", fg="#CBD5E0", font=("Courier", 10), wrap=tk.WORD)
+        debug_text = tk.Text(debug_tab, height=15, bg="#1C212C", fg="#C9D1E0", font=("Consolas", 10), wrap=tk.WORD)
         debug_text.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
         make_text_copyable(debug_text)
 
@@ -550,7 +557,7 @@ class AnalysisWindows:
             elif typ == "qber_plot":
                 if self.qber_history:
                     times, qbers = zip(*self.qber_history)
-                    ax.plot(times, qbers, 'o-', color='#F56565')
+                    ax.plot(times, qbers, 'o-', color='#F87171')
                     ax.set_xlabel("Время симуляции, с")
                     ax.set_ylabel("QBER, %")
                     ax.set_title("Динамика QBER")
@@ -608,7 +615,7 @@ class AnalysisWindows:
         # ================== Вкладка Экспорт ==================
         export_tab = ttk.Frame(nb)
         nb.add(export_tab, text="Экспорт")
-        ttk.Label(export_tab, text="Экспорт данных SPD в CSV", font=("Arial", 10, "bold")).pack(pady=10)
+        ttk.Label(export_tab, text="Экспорт данных SPD в CSV", font=("Segoe UI", 10, "bold")).pack(pady=10)
 
         def export_spd_csv():
             spds = [c for c in self.simulation_engine.components.values() if isinstance(c, SPDComponent)]

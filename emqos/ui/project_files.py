@@ -35,7 +35,7 @@ class ProjectFiles:
         self.sim_time_label.config(text="0.0 с")
         self.step_label.config(text="0")
         self.progress_bar.stop()
-        self.status_indicator.config(fg="#48BB78")
+        self.status_indicator.config(fg="#34D399")
         self.visualization_engine.start_animation()
 
     def new_project(self):

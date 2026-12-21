@@ -15,6 +15,10 @@ class LabViews:
     """Диалоги, графики и отображение прогресса лабораторных работ."""
 
     def _show_lab_instructions(self, lab):
+        callback = getattr(self, "on_lab_instructions", None)
+        if callback is not None:
+            callback(lab)
+            return
         text = (f"ЛАБОРАТОРНАЯ РАБОТА №{lab['id']}\n"
                 f"{'=' * 40}\n"
                 f"Тема: {lab['title']}\n\n"
@@ -37,7 +41,7 @@ class LabViews:
         win.title(f"Инструкция - ЛР{lab_id}")
         win.geometry("800x600")
 
-        txt = tk.Text(win, wrap=tk.WORD, font=("Arial", 10))
+        txt = tk.Text(win, wrap=tk.WORD, font=("Segoe UI", 10))
         sb = ttk.Scrollbar(win, command=txt.yview)
         txt.configure(yscrollcommand=sb.set)
         txt.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=10, pady=10)
@@ -127,6 +131,10 @@ class LabViews:
         self._show_plot_window(fig, title)
 
     def _show_plot_window(self, fig, title: str):
+        callback = getattr(self, "on_show_plot", None)
+        if callback is not None:
+            callback(fig, title, lambda: self._save_plot(fig, title))
+            return
         try:
             win = tk.Toplevel()
             win.title(title)
@@ -177,7 +185,7 @@ class LabViews:
                                     padding=10)
         info_frame.pack(fill=tk.X, padx=10, pady=5)
         ttk.Label(info_frame, text="Цели работы:",
-                  font=('Arial', 10, 'bold')).pack(anchor=tk.W)
+                  font=('Segoe UI', 10, 'bold')).pack(anchor=tk.W)
         for o in lab['objectives']:
             ttk.Label(info_frame, text=f"• {o}",
                       wraplength=600).pack(anchor=tk.W, padx=20)
