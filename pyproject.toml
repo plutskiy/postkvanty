@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "emqos"
+version = "4.0"
+requires-python = ">=3.14"
+description = "Симулятор оптических схем для лабораторных работ по квантовой оптике"
+dependencies = ["numpy", "matplotlib"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+excel = ["pandas", "openpyxl"]
+monitoring = ["psutil"]
+
+[tool.setuptools.packages.find]
+include = ["emqos", "emqos.*"]

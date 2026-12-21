@@ -1,0 +1,459 @@
+"""Панели свойств компонентов и метрик симуляции."""
+
+import tkinter as tk
+import logging
+from tkinter import ttk
+
+logger = logging.getLogger(__name__)
+
+
+class ComponentInspector:
+    """Панели свойств компонентов и метрик симуляции."""
+
+    def create_properties_tab(self, parent):
+        self.props_container = tk.Frame(parent, bg="#1A202C")
+        self.props_container.pack(fill=tk.BOTH, expand=True)
+        scrollbar = ttk.Scrollbar(self.props_container)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        self.props_canvas = tk.Canvas(self.props_container, bg="#1A202C", highlightthickness=0,
+                                      yscrollcommand=scrollbar.set)
+        self.props_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        scrollbar.config(command=self.props_canvas.yview)
+        self.props_frame = tk.Frame(self.props_canvas, bg="#1A202C")
+        self.props_canvas.create_window((0, 0), window=self.props_frame, anchor="nw")
+        self.no_selection_label = tk.Label(self.props_frame, text="Выберите компонент для просмотра свойств",
+                                           bg="#1A202C", fg="#718096", font=("Arial", 10, "italic"))
+        self.no_selection_label.pack(pady=50)
+        self.props_frame.bind("<Configure>",
+                              lambda e: self.props_canvas.configure(scrollregion=self.props_canvas.bbox("all")))
+
+    def create_metrics_tab(self, parent):
+        self.metrics_container = tk.Frame(parent, bg="#1A202C")
+        self.metrics_container.pack(fill=tk.BOTH, expand=True)
+        scrollbar = ttk.Scrollbar(self.metrics_container)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        self.metrics_canvas = tk.Canvas(self.metrics_container, bg="#1A202C", highlightthickness=0,
+                                        yscrollcommand=scrollbar.set)
+        self.metrics_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        scrollbar.config(command=self.metrics_canvas.yview)
+        self.metrics_frame = tk.Frame(self.metrics_canvas, bg="#1A202C")
+        self.metrics_canvas.create_window((0, 0), window=self.metrics_frame, anchor="nw")
+        self.no_metrics_label = tk.Label(self.metrics_frame, text="Запустите симуляцию для сбора метрик",
+                                         bg="#1A202C", fg="#718096", font=("Arial", 10, "italic"))
+        self.no_metrics_label.pack(pady=50)
+        self.metrics_frame.bind("<Configure>",
+                                lambda e: self.metrics_canvas.configure(scrollregion=self.metrics_canvas.bbox("all")))
+
+    def create_system_tab(self, parent):
+        frame = tk.Frame(parent, bg="#1A202C")
+        metrics_frame = ttk.LabelFrame(frame, text="Системные метрики", padding=10)
+        metrics_frame.pack(fill=tk.X, padx=10, pady=10)
+        self.system_metrics_labels = {}
+        for label, key in [("Компонентов:", "total_components"), ("Активных компонентов:", "active_components"),
+                           ("Соединений:", "total_connections"), ("Шагов симуляции:", "simulation_steps"),
+                           ("Коэффициент реального времени:", "real_time_factor")]:
+            lbl_frame = tk.Frame(metrics_frame, bg="#1A202C")
+            lbl_frame.pack(fill=tk.X, pady=2)
+            ttk.Label(lbl_frame, text=label, width=25).pack(side=tk.LEFT)
+            self.system_metrics_labels[key] = ttk.Label(lbl_frame, text="0")
+            self.system_metrics_labels[key].pack(side=tk.LEFT)
+        ttk.Separator(frame, orient=tk.HORIZONTAL).pack(fill=tk.X, padx=10, pady=10)
+        mem_frame = ttk.LabelFrame(frame, text="Управление памятью", padding=10)
+        mem_frame.pack(fill=tk.X, padx=10, pady=10)
+        self.memory_label = ttk.Label(mem_frame, text="Память: загрузка...")
+        self.memory_label.pack()
+        tk.Button(mem_frame, text="Очистить кэш", command=self.clear_cache, bg="#F56565", fg="#FFFFFF", bd=0,
+                  padx=15, pady=5).pack(pady=5)
+        ttk.Separator(frame, orient=tk.HORIZONTAL).pack(fill=tk.X, padx=10, pady=10)
+        info_frame = ttk.LabelFrame(frame, text="Информация о симуляции", padding=10)
+        info_frame.pack(fill=tk.X, padx=10, pady=10)
+        self.simulation_info_text = tk.Text(info_frame, height=8, bg="#2D3748", fg="#CBD5E0", font=("Courier", 9),
+                                            wrap=tk.WORD)
+        scrollbar = ttk.Scrollbar(info_frame, command=self.simulation_info_text.yview)
+        self.simulation_info_text.configure(yscrollcommand=scrollbar.set)
+        self.simulation_info_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        self.simulation_info_text.insert(1.0, "Информация о текущей симуляции...")
+        self.simulation_info_text.config(state=tk.DISABLED)
+        frame.pack(fill=tk.BOTH, expand=True)
+
+    def _quick_update_props_position(self, component):
+        for w in self.props_frame.winfo_children():
+            if hasattr(w, 'param_name') and w.param_name == 'Позиция X':
+                w.value_var.set(f"{component.x:.0f} px")
+            elif hasattr(w, 'param_name') and w.param_name == 'Позиция Y':
+                w.value_var.set(f"{component.y:.0f} px")
+
+    def select_component(self, component_id):
+        if component_id in self.simulation_engine.components:
+            if self.selected_component and self.selected_component in self.simulation_engine.components:
+                self.simulation_engine.components[self.selected_component].selected = False
+                self.redraw_component(self.simulation_engine.components[self.selected_component])
+            self.selected_component = component_id
+            comp = self.simulation_engine.components[component_id]
+            comp.selected = True
+            self.redraw_component(comp)
+            self.update_properties_panel(comp)
+            self.status_message.config(text=f"Выбран: {comp.type} ({comp.id})")
+            self.update_readouts()
+        else:
+            self.selected_component = None
+            self._clear_props_frame()
+            self.no_selection_label.pack(pady=50)
+
+    def _clear_props_frame(self):
+        for w in self.props_frame.winfo_children():
+            if w != self.no_selection_label:
+                w.destroy()
+        if self.no_selection_label.winfo_exists():
+            self.no_selection_label.pack_forget()
+
+    def update_properties_panel(self, component):
+        self._clear_props_frame()
+        title_frame = tk.Frame(self.props_frame, bg="#2D3748")
+        title_frame.pack(fill=tk.X, pady=(0, 10))
+        tk.Label(title_frame, text=f"{component.type} - {component.id}", bg="#2D3748", fg="#FFFFFF",
+                font=("Arial", 12, "bold")).pack(pady=10)
+
+        main_frame = tk.Frame(self.props_frame, bg="#1A202C")
+        main_frame.pack(fill=tk.X, padx=10)
+        row = 0
+
+        # Позиция X
+        pos_x_var = tk.StringVar(value=f"{component.x:.0f}")
+        self.create_property_widget(main_frame, "Позиция X", "", row, 0, widget_type="entry", var=pos_x_var, readonly=True)
+        row += 1
+
+        # Позиция Y
+        pos_y_var = tk.StringVar(value=f"{component.y:.0f}")
+        self.create_property_widget(main_frame, "Позиция Y", "", row, 1, widget_type="entry", var=pos_y_var, readonly=True)
+        row += 1
+
+        # ID
+        id_var = tk.StringVar(value=component.id)
+        self.create_property_widget(main_frame, "ID", "", row, 0, widget_type="entry", var=id_var, readonly=True)
+        row += 1
+
+        # Метка
+        label_var = tk.StringVar(value=component.label)
+        label_var.trace_add('write', lambda *a, c=component, v=label_var: self.update_component_label(c, v.get()))
+        self.create_property_widget(main_frame, "Метка", "", row, 1, widget_type="entry", var=label_var)
+        row += 1
+
+        ttk.Separator(main_frame, orient=tk.HORIZONTAL).grid(row=row, column=0, columnspan=2, sticky='ew', pady=10)
+        row += 1
+
+        # Параметры
+        for param_name, param_value in component.parameters.items():
+            if row >= 20:
+                break
+            if isinstance(param_value, bool):
+                var = tk.BooleanVar(value=param_value)
+                self.create_property_widget(main_frame, param_name, "", row, 0, widget_type="checkbox", var=var,
+                                            callback=lambda v, p=param_name, c=component: self.on_param_changed(c, p, v))
+                row += 1
+            elif isinstance(param_value, (int, float)):
+                 # Отображаемое значение: нм для длины волны, мВт для мощности, иначе как есть
+                display_val = param_value
+                param_low = param_name.lower()
+                if 'wavelength' in param_low or 'длина волны' in param_low:
+                    display_val = param_value * 1e9       # м -> нм
+                elif 'power' in param_low or 'мощность' in param_low:
+                    display_val = param_value * 1e3       # Вт -> мВт
+                var = tk.StringVar(value=f"{display_val:.6g}")
+                units = self.get_parameter_units(param_name)  # получаем единицы
+                self.create_property_widget(main_frame, param_name, units, row, 0, widget_type="numeric", var=var,
+                                            callback=lambda v, p=param_name, c=component: self.on_param_changed(c, p, v))
+                row += 1
+
+        # Кнопки действий
+        btn_frame = tk.Frame(self.props_frame, bg="#1A202C")
+        btn_frame.pack(fill=tk.X, pady=20)
+        for text, cmd, color in [("Удалить", self.delete_selected, "#F56565"),
+                                ("Дублировать", self.duplicate_component, "#4299E1"),
+                                ("Повернуть", self.rotate_component, "#48BB78"),
+                                ("Отобразить", self.mirror_component, "#ED8936")]:
+            tk.Button(btn_frame, text=text, command=cmd, bg=color, fg="#FFFFFF", bd=0, padx=15, pady=5).pack(side=tk.LEFT, padx=5)
+
+        self.props_canvas.configure(scrollregion=self.props_canvas.bbox("all"))
+
+    def on_param_changed(self, component, param_name, value):
+        component.update_parameter(param_name, value)
+        self.update_properties_panel(component)
+
+    def create_property_widget(self, parent, label, units, row, col, widget_type="entry", var=None, callback=None, readonly=False):
+        frame = tk.Frame(parent, bg="#1A202C")
+        frame.grid(row=row, column=col, sticky='ew', pady=5)
+        tk.Label(frame, text=label, bg="#1A202C", fg="#CBD5E0", font=("Arial", 9), anchor='w').pack(side=tk.LEFT, padx=(0, 10))
+
+        if widget_type == "entry":
+            state = 'readonly' if readonly else 'normal'
+            entry = tk.Entry(frame, textvariable=var, state=state, bg="#2D3748", fg="#CBD5E0", bd=1, width=15)
+            entry.pack(side=tk.LEFT)
+            if callback and not readonly:
+                var.trace_add('write', lambda *a: self._safe_str_callback(var, callback))
+
+        elif widget_type == "checkbox":
+            tk.Checkbutton(frame, variable=var, bg="#1A202C").pack(side=tk.LEFT)
+            if callback:
+                var.trace_add('write', lambda *a: callback(var.get()))
+
+        elif widget_type == "combobox":
+            values = ["cw", "pulsed", "modulated"] if "modulation" in label.lower() else []
+            cb = ttk.Combobox(frame, textvariable=var, values=values, state="readonly", width=12)
+            cb.pack(side=tk.LEFT)
+            if callback:
+                var.trace_add('write', lambda *a: callback(var.get()))
+
+        # Числовые поля: используем Entry с ручным форматированием и обновлением при потере фокуса
+        elif widget_type == "numeric":
+            entry = tk.Entry(frame, bg="#2D3748", fg="#CBD5E0", bd=1, width=15)
+            entry.pack(side=tk.LEFT)
+            # сохраняем ссылки для доступа из callback
+            frame.entry = entry
+            frame.var = var
+            frame.callback = callback
+            # при потере фокуса или Enter обновляем параметр
+            def apply_numeric(event=None):
+                txt = entry.get().replace(',', '.')
+                try:
+                    val = float(txt)
+                    if callback:
+                        # обратное преобразование единиц (нм -> м, мВт -> Вт)
+                        param_name = label.lower()
+                        if 'wavelength' in param_name or 'длина волны' in param_name:
+                            val = val / 1e9           # нм -> м
+                        elif 'power' in param_name or 'мощность' in param_name:
+                            val = val / 1e3           # мВт -> Вт
+                        callback(val)
+                except ValueError:
+                    pass  # неверный ввод – оставляем старое значение
+            entry.bind('<Return>', apply_numeric)
+            entry.bind('<FocusOut>', apply_numeric)
+            # первичное заполнение
+            if var is not None:
+                try:
+                    initial = var.get()
+                    # преобразуем в отображаемые единицы
+                    param_name = label.lower()
+                    if 'wavelength' in param_name or 'длина волны' in param_name:
+                        initial = float(initial) * 1e9
+                    elif 'power' in param_name or 'мощность' in param_name:
+                        initial = float(initial) * 1e3
+                    entry.insert(0, f"{initial:.6g}")   # g-формат убирает лишние нули
+                except Exception:
+                    logger.debug("Не удалось преобразовать начальное значение поля %r", label)
+                    entry.insert(0, var.get() if var else "")
+
+                if units:
+                    param_low = label.lower()
+                    if 'wavelength' in param_low or 'длина волны' in param_low:
+                        display_units = "нм"
+                    elif 'power' in param_low or 'мощность' in param_low:
+                        display_units = "мВт"
+                    else:
+                        display_units = units
+                    tk.Label(frame, text=display_units, bg="#1A202C", fg="#718096", font=("Arial", 8)).pack(side=tk.LEFT, padx=(5, 0))
+
+    def _safe_str_callback(self, var, callback):
+        try:
+            value = var.get()
+            callback(value)
+        except tk.TclError:
+            pass
+
+    def get_parameter_units(self, param_name):
+        """Возвращает единицу измерения для параметра по его имени."""
+        units_map = {
+            'wavelength': 'нм',          # отображаем в нм
+            'power': 'мВт',              # отображаем в мВт
+            'frequency': 'Гц',
+            'length': 'км',
+            'attenuation': 'дБ/км',
+            'temperature': '°C',
+            'voltage': 'В',
+            'phase': 'рад',
+            'gain': 'дБ',
+            'efficiency': '%',
+            'linewidth': 'Гц',
+            'pulse_width': 'с',
+            'phase_noise': 'рад',
+            'modulation_frequency': 'Гц',
+            'sideband_suppression': 'дБ',
+            'spectral_purity': '%',
+            'insertion_loss': 'дБ',
+            'excess_loss': 'дБ',
+            'pdl': 'дБ',
+            'isolation': 'дБ',
+            'bandwidth': 'Гц',
+            'resolution_bandwidth': 'нм',
+            'sensitivity': 'дБм',
+            'dynamic_range': 'дБ',
+            'noise_figure': 'дБ',
+            'saturation_power': 'дБм',
+            'gain_compression': '',
+            'reflection': 'дБ',
+            'accuracy': '',
+            'linearity_error': '',
+            'calibration_factor': '',
+            'response_time': 'с',
+            'dead_time': 'с',
+            'jitter': 'с',
+            'recovery_time': 'с',
+            'dark_count_rate': 'Гц',
+            'quantum_efficiency': '%',
+            'afterpulse_prob': '',
+            'cross_talk': '',
+            'excess_noise_factor': '',
+            'modulation_depth': '',
+            'temperature_coefficient': '',
+            'resolution': 'дБ',
+            'min_attenuation': 'дБ',
+            'max_attenuation': 'дБ',
+            'wavelength_dependence': '',
+            'polarization_dependence': '',
+            'directivity': 'дБ',
+            'return_loss': 'дБ',
+            'max_power': 'дБм',
+            'gate_width': 'с',
+            'gate_frequency': 'Гц',
+            'timing_resolution': 'с',
+            'photon_resolution': '',
+            'coincidence_window': 'с',
+        }
+        # сначала ищем точное совпадение
+        if param_name in units_map:
+            return units_map[param_name]
+        # затем по ключевым словам
+        for key, unit in units_map.items():
+            if key in param_name:
+                return unit
+        return ""
+
+    def update_component_label(self, component, label):
+        component.label = label
+        self.redraw_component(component)
+
+    def _clear_metrics_frame(self):
+        for w in self.metrics_frame.winfo_children():
+            if w != self.no_metrics_label:
+                w.destroy()
+        if self.no_metrics_label.winfo_exists():
+            self.no_metrics_label.pack_forget()
+
+    def update_metrics_display(self):
+        if not self.selected_component or self.selected_component not in self.simulation_engine.components:
+            self._clear_metrics_frame()
+            self.no_metrics_label.pack(pady=50)
+            self.current_metrics_comp = None
+            self.metric_labels.clear()
+            return
+        comp = self.simulation_engine.components[self.selected_component]
+        if self.current_metrics_comp == comp.id and self.metric_labels:
+            for metric_name, values in comp.get_performance_metrics().items():
+                if values and metric_name in self.metric_labels:
+                    last_val = values[-1]
+                    formatted = self.format_metric_value(metric_name, last_val)
+                    self.metric_labels[metric_name]['value'].config(text=formatted)
+            return
+        self._clear_metrics_frame()
+        self.current_metrics_comp = comp.id
+        self.metric_labels.clear()
+        title_frame = tk.Frame(self.metrics_frame, bg="#2D3748")
+        title_frame.pack(fill=tk.X, pady=(0, 10))
+        tk.Label(title_frame, text=f"Метрики: {comp.type}", bg="#2D3748", fg="#FFFFFF",
+                 font=("Arial", 12, "bold")).pack(pady=10)
+        metrics = comp.get_performance_metrics()
+        if not metrics:
+            tk.Label(self.metrics_frame, text="Нет данных метрик", bg="#1A202C", fg="#718096").pack(pady=50)
+            return
+        main_frame = tk.Frame(self.metrics_frame, bg="#1A202C")
+        main_frame.pack(fill=tk.X, padx=10)
+        row = 0
+        for metric_name, values in metrics.items():
+            if not values: continue
+            last_val = values[-1]
+            formatted = self.format_metric_value(metric_name, last_val)
+            units = self.get_metric_units(metric_name)
+            mf = tk.Frame(main_frame, bg="#1A202C")
+            mf.grid(row=row, column=0, sticky='ew', pady=2)
+            tk.Label(mf, text=metric_name.replace('_', ' ').title(),
+                     bg="#1A202C", fg="#CBD5E0", font=("Arial", 9), anchor='w', width=25).pack(side=tk.LEFT)
+            val_label = tk.Label(mf, text=formatted, bg="#1A202C", fg="#48BB78", font=("Arial", 9, "bold"))
+            val_label.pack(side=tk.LEFT, padx=(10, 5))
+            if units:
+                tk.Label(mf, text=units, bg="#1A202C", fg="#718096", font=("Arial", 8)).pack(side=tk.LEFT)
+            self.metric_labels[metric_name] = {'value': val_label}
+            row += 1
+
+    def format_metric_value(self, metric_name, value):
+        try:
+            if isinstance(value, (int, float)):
+                if abs(value) >= 1e6 or (abs(value) <= 1e-3 and value != 0):
+                    return f"{value:.2e}"
+                if abs(value) >= 1000:
+                    return f"{value:.0f}"
+                elif abs(value) >= 1:
+                    return f"{value:.2f}"
+                else:
+                    return f"{value:.4f}"
+            return str(value)
+        except Exception:
+            logger.debug("Не удалось отформатировать метрику %r", value, exc_info=True)
+            return str(value)
+
+    def get_metric_units(self, metric_name):
+        units_map = {
+            'power': 'Вт', 'wavelength': 'м', 'frequency': 'Гц', 'count_rate': 'Гц',
+            'attenuation': 'дБ', 'phase': 'рад', 'voltage': 'В', 'time': 'с',
+            'length': 'м', 'temperature': '°C', 'efficiency': '%', 'probability': '', 'ratio': ''
+        }
+        for key, unit in units_map.items():
+            if key in metric_name.lower():
+                return unit
+        return ""
+
+    def update_simulation_time(self):
+        if not self.sim_time_label.winfo_exists(): return
+        self.sim_time_label.config(text=f"{self.simulation_engine.simulation_time:.3f} с")
+        self.step_label.config(text=str(self.simulation_engine.system_metrics.get('simulation_steps', 0)))
+
+    def update_memory_usage(self):
+        try:
+            import psutil
+            mem = psutil.Process().memory_info().rss / 1024 / 1024
+            if self.memory_label.winfo_exists():
+                self.memory_label.config(text=f"Память: {mem:.1f} МБ")
+        except ImportError:
+            if self.memory_label.winfo_exists():
+                self.memory_label.config(text="Память: psutil не установлен")
+
+    def update_simulation_info(self, data):
+        if not self.simulation_info_text.winfo_exists(): return
+        info = f"Время симуляции: {data.get('time', 0):.3f} с\n"
+        info += f"Шаг: {data.get('step', 0)}\n"
+        info += f"Коэффициент реального времени: {data.get('real_time_factor', 0):.2f}x\n\n"
+        info += "Активные компоненты:\n"
+        for cid, comp in self.simulation_engine.components.items():
+            if comp.parameters.get('enabled', True):
+                info += f"  • {comp.type} ({cid})\n"
+        self.simulation_info_text.config(state=tk.NORMAL)
+        self.simulation_info_text.delete(1.0, tk.END)
+        self.simulation_info_text.insert(1.0, info)
+        self.simulation_info_text.config(state=tk.DISABLED)
+
+    def update_system_metrics(self):
+        metrics = self.simulation_engine.get_system_metrics()
+        for key, label in self.system_metrics_labels.items():
+            val = metrics.get(key, 0)
+            if key == 'real_time_factor':
+                label.config(text=f"{val:.2f}x")
+            else:
+                label.config(text=str(val))
+
+    def clear_cache(self):
+        self.simulation_engine.clear_performance_data()
+        for comp in self.simulation_engine.components.values():
+            comp.clear_metrics()
+        self.update_metrics_display()
+        self.status_message.config(text="Кэш очищен")
