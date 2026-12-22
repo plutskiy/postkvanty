@@ -22,6 +22,7 @@ class OpticalPulse:
     photon_number: float  # Среднее число фотонов
     pulse_shape: Callable[[float], float]  # Форма импульса
     id: str  # Уникальный идентификатор
+    emission_time: float | None = None  # Время зондирующего импульса, с
     
     def __post_init__(self):
         if self.polarization is None:
@@ -51,7 +52,8 @@ class OpticalPulse:
             spectral_width=self.spectral_width,
             photon_number=self.photon_number,
             pulse_shape=self.pulse_shape,
-            id=f"{self.id}_clone_{int(time.time()*1000)}"
+            id=f"{self.id}_clone_{int(time.time()*1000)}",
+            emission_time=self.emission_time,
         )
 
 

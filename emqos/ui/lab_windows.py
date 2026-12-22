@@ -113,6 +113,8 @@ class LabWindows:
 
     def _launch_lab_work(self, lab_number):
         self.lab_manager.start_lab_work(lab_number, self.student_name, self.student_group)
+        if hasattr(self, 'sim_duration_var') and lab_number in (2, 3):
+            self.sim_duration_var.set('0.00001' if lab_number == 2 else '0.0025')
         self.redraw_all()
         self.update_component_list()
         self.refresh_lab_guide()

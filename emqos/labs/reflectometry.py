@@ -45,7 +45,8 @@ class ReflectometryLab:
                                  '   • Выход лазера → порт 1 циркулятора\n'
                                  '   • Порт 2 циркулятора → вход волокна\n'
                                  '   • Порт 3 циркулятора → вход детектора\n'
-                                 '3. Настройте лазер: режим pulsed, частота 1 МГц, длительность импульса 10 нс.',
+                                 '3. Настройте лазер: режим pulsed, частота 1 кГц, длительность импульса 10 нс.\n'
+                                 'Для 10 км частота 1 МГц из методички вызывает наложение отражений.',
                  'check_completion': self._check_lab3_step1,
                  'max_score': 15,
                  'criteria': ['Правильная схема OTDR', 'Корректные соединения']},
@@ -147,9 +148,13 @@ class ReflectometryLab:
         }
 
     def _setup_lab3_scheme(self):
+        self.simulation_engine.lab_step = None
+        self.simulation_engine.time_step = 1e-6
         laser = LaserComponent("laser1", 200, 200)
         laser.update_parameter('modulation', 'pulsed')
-        laser.update_parameter('pulse_frequency', 1e6)
+        # 10 км требуют периода больше времени двойного прохода (~100 мкс).
+        laser.update_parameter('pulse_frequency', 1e3)
+        laser.update_parameter('timing_jitter_fraction', 0.0)
         laser.update_parameter('pulse_width', 10e-9)
         self.simulation_engine.add_component(laser)
 
@@ -157,6 +162,7 @@ class ReflectometryLab:
         self.simulation_engine.add_component(circ)
 
         fiber = FiberComponent("fiber1", 400, 200, 10.0)
+        fiber.update_parameter('backscatter_enabled', True)
         self.simulation_engine.add_component(fiber)
 
         # Событие: соединение с потерями
@@ -174,6 +180,7 @@ class ReflectometryLab:
 
         self.simulation_engine.connect_components('laser1', 'output', 'circulator1', 'port1')
         self.simulation_engine.connect_components('circulator1', 'port2', 'fiber1', 'input')
+        self.simulation_engine.connect_components('fiber1', 'backscatter', 'circulator1', 'return')
         self.simulation_engine.connect_components('fiber1', 'output', 'connector_loss', 'input')
         self.simulation_engine.connect_components('connector_loss', 'output', 'reflection', 'input')
         self.simulation_engine.connect_components('circulator1', 'port3', 'detector1', 'input')
@@ -225,7 +232,33 @@ class ReflectometryLab:
                     'message': 'Не найдены волокно или лазер', 'score': 0}
 
         length = float(fiber.parameters.get('length', 0))
-        atten = float(fiber.parameters.get('attenuation', 0.2))
+        detector = self._get_comp_by_class(SPDComponent)
+        times = list(detector.performance_metrics.get('received_time', [])) if detector else []
+        powers = list(detector.performance_metrics.get('received_power', [])) if detector else []
+        # Каждый зонд даёт 201 отсчёт; последний может быть ещё не принят.
+        if len(times) < 201 or len(powers) < 201:
+            return {'completed': False, 'score': 0,
+                    'message': 'Запустите симуляцию и дождитесь полного обратного сигнала.'}
+        groups = []
+        group = []
+        gap = 2 * length * 1000 * float(fiber.parameters['refractive_index']) / 299792458.0
+        for t, power in zip(times, powers):
+            if group and t - group[-1][0] > gap / 4:
+                groups.append(group)
+                group = []
+            group.append((t, power))
+        groups.append(group)
+        complete = [g for g in groups if len(g) >= 201]
+        if not complete:
+            return {'completed': False, 'score': 0,
+                    'message': 'Нет полной рефлектограммы; проверьте частоту и соединения.'}
+        trace = complete[-1][:201]
+        z = [(t - trace[0][0]) * 299792458.0 /
+             (2 * float(fiber.parameters['refractive_index']) * 1000) for t, _ in trace]
+        refl = [10 * math.log10(max(power, 1e-300)) for _, power in trace]
+        # Начальный участок до дефекта; двукратный проход учитывается делением на 2.
+        a, b = 10, 70
+        atten = -(refl[b] - refl[a]) / (2 * (z[b] - z[a]))
         total_loss = length * atten
         # Проверим адекватность длины
         length_ok = 5.0 <= length <= 50.0
@@ -239,16 +272,6 @@ class ReflectometryLab:
         self._safe_record_measurement('Затухание', f"{atten:.3f}", "дБ/км")
         self._safe_record_measurement('Длина волокна', f"{length:.1f}", "км")
         self._safe_record_measurement('Полные потери', f"{total_loss:.2f}", "дБ")
-
-        # Модельная рефлектограмма
-        z = list(np.linspace(0, length, 200))
-        refl = [-2 * atten * zz for zz in z]
-        # Добавим отражения
-        for i, zz in enumerate(z):
-            if 0.3 * length < zz < 0.35 * length:
-                refl[i] += 3  # отражение от соединения
-            if 0.7 * length < zz < 0.75 * length:
-                refl[i] += 5  # отражение от разъёма
 
         return {
             'completed': True,
@@ -266,106 +289,85 @@ class ReflectometryLab:
         }
 
     def _check_lab3_step3(self, data: Dict) -> Dict:
-        atts = self._get_comps_by_class(AttenuatorComponent)
-        reflections = [c for c in self._get_comps_by_class(BeamSplitterComponent)
-                       if 'refl' in c.id.lower()]
-        fiber = self._get_comp_by_class(FiberComponent)
-
-        if not fiber:
-            return {'completed': False,
-                    'message': 'Добавьте волокно в схему OTDR', 'score': 0}
-
-        # Событие: соединение с потерями и/или отражение
-        event_conn = len(atts) > 0
-        event_refl = len(reflections) > 0
-
-        # Модельная рефлектограмма с событиями (двухпроходное ослабление)
-        length = float(fiber.parameters.get('length', 10))
-        atten = float(fiber.parameters.get('attenuation', 0.2))
-        z = list(np.linspace(0, length, 400))
-        refl = [-2 * atten * zz for zz in z]
-        for i, zz in enumerate(z):
-            if abs(zz - 0.4 * length) < 0.05:
-                refl[i] -= 0.5
-            if abs(zz - 0.75 * length) < 0.05:
-                refl[i] += 8  # сильное отражение от разъёма
-
-        score = 15
-        if event_conn:
-            score += 5
-        if event_refl:
-            score += 5
-
-        self._safe_record_measurement('Потери события', "0.5", "дБ")
-        self._safe_record_measurement('Отражение события', "-40", "дБ")
-
-        return {
-            'completed': True,
-            'message': f'Обнаружено событий: '
-                       f'соединение 0.5 дБ, отражение -40 дБ, разъём.',
-            'score': min(score, 25),
-            'plot_data': {
-                'title': 'OTDR: обнаружение дефектов',
-                'x_label': 'Расстояние, км',
-                'y_label': 'Уровень, дБ',
-                'x_key': 'z',
-                'y_keys': ['reflectogram'],
-                'data': {'z': z, 'reflectogram': refl}
-            }
-        }
+        measured = self._check_lab3_step2(data)
+        if not measured['completed']:
+            return measured
+        trace = measured['plot_data']['data']
+        z = trace['z']
+        levels = trace['reflectogram']
+        # Исключаем торец и ищем локальный пик относительно соседних точек.
+        peak = max(range(2, len(z) - 3),
+                   key=lambda i: levels[i] - (levels[i - 1] + levels[i + 1]) / 2)
+        contrast = levels[peak] - (levels[peak - 1] + levels[peak + 1]) / 2
+        if contrast < 1:
+            return {'completed': False, 'score': 0,
+                    'message': 'На измеренной рефлектограмме отражающий дефект не найден.'}
+        slope = (levels[70] - levels[10]) / (z[70] - z[10])
+        before, after = peak - 2, peak + 2
+        loss = max(0.0, (levels[before] + slope * (z[after] - z[before]) - levels[after]) / 2)
+        self._safe_record_measurement('Расстояние до события', f"{z[peak]:.2f}", 'км')
+        self._safe_record_measurement('Потери события', f"{loss:.2f}", 'дБ')
+        return {'completed': True, 'score': 25,
+                'message': f'Отражение на {z[peak]:.2f} км; потери {loss:.2f} дБ.',
+                'plot_data': measured['plot_data']}
 
     def _check_lab3_step4(self, data: Dict) -> Dict:
-        # Расчёт коэффициента Френеля для границы стекло-воздух
-        n1 = 1.47
-        n2 = 1.0
-        R = ((n1 - n2) / (n1 + n2)) ** 2
-        R_db = 10 * math.log10(R) if R > 0 else -float('inf')
-
-        self._safe_record_measurement('Отражение Френеля', f"{R_db:.2f}", "дБ")
-        return {
-            'completed': True,
-            'message': f'Коэффициент отражения Френеля: R = {R:.4f} '
-                       f'({R_db:.2f} дБ)',
-            'score': 20,
-            'plot_data': {
-                'title': 'Отражение Френеля (n1=1.47, n2=1.0)',
-                'x_label': 'Угол / параметр',
-                'y_label': 'R',
-                'data': {'R': [R] * 10}
-            }
-        }
+        measured = self._check_lab3_step2(data)
+        if not measured['completed']:
+            return measured
+        fiber = self._get_comp_by_class(FiberComponent)
+        circ = self._get_comp_by_class(CirculatorComponent)
+        powers = fiber.performance_metrics.get('input_power', [])
+        if not powers or not circ:
+            return {'completed': False, 'score': 0, 'message': 'Нет входной мощности для калибровки.'}
+        trace = measured['plot_data']['data']
+        levels, z = trace['reflectogram'], trace['z']
+        attenuation = -(levels[70] - levels[10]) / (2 * (z[70] - z[10]))
+        loss = max(0.0, (levels[98] + (levels[70] - levels[10]) /
+                         (z[70] - z[10]) * (z[102] - z[98]) - levels[102]) / 2)
+        reflected_db = (levels[-1] - 10 * math.log10(powers[-1]) +
+                        float(circ.parameters['insertion_loss']) +
+                        2 * attenuation * z[-1] + 2 * loss)
+        self._safe_record_measurement('Отражение Френеля', f"{reflected_db:.2f}", 'дБ')
+        return {'completed': True, 'score': 20,
+                'message': f'Измеренное отражение торца: {reflected_db:.2f} дБ.',
+                'plot_data': measured['plot_data']}
 
     def _check_lab3_step5(self, data: Dict) -> Dict:
         fiber = self._get_comp_by_class(FiberComponent)
-        if not fiber:
-            return {'completed': False,
-                    'message': 'Добавьте волокно в схему', 'score': 0}
-
-        D = float(fiber.parameters.get('dispersion', 17.0))
-        L = float(fiber.parameters.get('length', 10.0))
-        lam0 = float(fiber.parameters.get('zero_dispersion_wavelength', 1310e-9)) * 1e9
-
-        wavelengths = list(np.linspace(1500, 1620, 13))
-        delay = [abs(lam - lam0) * 1e-3 * D * L for lam in wavelengths]
-
-        self._safe_record_measurement('Хроматическая дисперсия',
-                                      f"{D:.2f}", "пс/(нм·км)")
-
-        return {
-            'completed': True,
-            'message': f'Хроматическая дисперсия D = {D:.2f} пс/(нм·км). '
-                       f'Дифференциальная задержка Δτ(L=10 км) = '
-                       f'{max(delay):.2f} пс.',
-            'score': 20,
-            'plot_data': {
-                'title': 'Дисперсионная характеристика волокна',
-                'x_label': 'Длина волны, нм',
-                'y_label': 'Задержка, пс',
-                'x_key': 'wavelengths',
-                'y_keys': ['delay'],
-                'data': {'wavelengths': wavelengths, 'delay': delay}
-            }
-        }
+        det = self._get_comp_by_class(SPDComponent)
+        if not fiber or not det:
+            return {'completed': False, 'score': 0, 'message': 'Нужны волокно и детектор.'}
+        metrics = det.performance_metrics
+        traces = {}
+        for arrival, emission, wavelength in zip(metrics.get('received_time', []),
+                                                   metrics.get('emission_time', []),
+                                                   metrics.get('received_wavelength', [])):
+            key = (emission, wavelength)
+            traces.setdefault(key, []).append(arrival - emission)
+        complete = [(wave, max(delays)) for (_, wave), delays in traces.items() if len(delays) >= 201]
+        if len(complete) < 2:
+            return {'completed': False, 'score': 0,
+                    'message': 'Запишите полные рефлектограммы для двух разных длин волн.'}
+        first = complete[0]
+        second = next((sample for sample in reversed(complete)
+                       if abs(sample[0] - first[0]) > 1e-9), None)
+        if second is None:
+            return {'completed': False, 'score': 0,
+                    'message': 'Измените длину волны лазера и повторите измерение.'}
+        delta_nm = (second[0] - first[0]) * 1e9
+        length = float(fiber.parameters['length'])
+        if length <= 0:
+            return {'completed': False, 'score': 0, 'message': 'Длина волокна должна быть положительной.'}
+        dispersion = (second[1] - first[1]) * 1e12 / (2 * length * delta_nm)
+        self._safe_record_measurement('Хроматическая дисперсия', f"{dispersion:.2f}", 'пс/(нм·км)')
+        return {'completed': True, 'score': 20,
+                'message': f'Измеренная дисперсия D = {dispersion:.2f} пс/(нм·км); учтён двойной проход.',
+                'plot_data': {'title': 'Задержка отражения', 'x_label': 'Длина волны, нм',
+                              'y_label': 'Задержка, пс', 'x_key': 'wavelengths',
+                              'y_keys': ['delay'], 'data': {
+                                  'wavelengths': [first[0] * 1e9, second[0] * 1e9],
+                                  'delay': [first[1] * 1e12, second[1] * 1e12]}}}
 
     def _analyze_lab3_data(self):
         if self.current_lab_work != 3:

@@ -141,6 +141,8 @@ class DetectorLab:
         }
 
     def _setup_lab1_scheme(self):
+        self.simulation_engine.time_step = 1e-9
+        self.simulation_engine.lab_step = self._lab1_batch_step
         laser = LaserComponent("laser1", 200, 200)
         laser.update_parameter('power', 1e-3)
         laser.update_parameter('wavelength', 1550e-9)
@@ -165,6 +167,58 @@ class DetectorLab:
             'attenuation_range': list(range(0, 41, 5)),
             'measurement_duration': 1.0
         }
+
+    def _lab1_batch_step(self, end_time):
+        """Статистическое интегрирование счёта для штатной схемы ЛР1."""
+        engine = self.simulation_engine
+        laser = self._get_comp_by_class(LaserComponent)
+        att = self._get_comp_by_class(AttenuatorComponent)
+        spd = self._get_comp_by_class(SPDComponent)
+        if not (laser and att and spd and len(engine.components) == 3 and
+                self._connection_exists(laser.id, 'output', att.id, 'input') and
+                self._connection_exists(att.id, 'output', spd.id, 'input')):
+            return False
+        start = engine.simulation_time
+        end = start + 0.001
+        if end_time is not None:
+            end = min(end, end_time)
+        dt = end - start
+        if dt <= 0:
+            return False
+        dark = max(0.0, float(spd.parameters['dark_count_rate']))
+        rate = 0.0
+        if spd.parameters['enabled']:
+            signal_rate = 0.0
+            if laser.parameters['enabled']:
+                power = max(0.0, float(laser.parameters['power']))
+                if att.parameters['enabled']:
+                    power *= 10 ** (-float(att.parameters['attenuation']) / 10)
+                energy = H_PLANCK * C_LIGHT / float(laser.parameters['wavelength'])
+                flux = power / energy
+                efficiency = max(0.0, min(1.0, float(spd.parameters['quantum_efficiency'])))
+                if laser.parameters['modulation'] == 'pulsed':
+                    frequency = float(laser.parameters['pulse_frequency'])
+                    photons = flux * float(laser.parameters['pulse_width'])
+                    signal_rate = frequency * -math.expm1(-efficiency * photons)
+                else:
+                    duty = min(1.0, float(spd.parameters['gate_frequency']) *
+                               float(spd.parameters['gate_width'])) if spd.parameters['gating_enabled'] else 1.0
+                    signal_rate = efficiency * flux * duty
+            raw_rate = signal_rate + dark
+            dead = max(0.0, float(spd.parameters['dead_time']))
+            rate = raw_rate / (1 + raw_rate * dead)
+        counts = int(np.random.poisson(rate * dt))
+        spd.state['counts'] += counts
+        spd.state['count_rate'] = counts / dt
+        spd.performance_metrics['count_rate'].append(counts / dt)
+        spd.performance_metrics['counts'].append(spd.state['counts'])
+        if counts:
+            spd.state['last_detection_time'] = end
+            spd.performance_metrics['detection_time'].append(end)
+        engine.simulation_time = end
+        engine.system_metrics['active_components'] = sum(
+            1 for c in engine.components.values() if c.parameters.get('enabled', True))
+        return True
 
     def _check_lab1_step1(self, data: Dict) -> Dict:
         laser = self._get_comp_by_class(LaserComponent)
@@ -298,24 +352,18 @@ class DetectorLab:
         if photon_flux <= 0:
             return {'completed': False, 'message': 'Нулевой поток фотонов', 'score': 0}
 
-        # Учёт стробирования: детектор открывается на короткие стробы,
-        # поэтому идеальная скорость счёта при qe = 1 равна
-        #     f_gate · (1 - e^(-μ)) · steps_per_gate,
-        # где μ = photon_flux · gate_width, а steps_per_gate учитывает
-        # дискретность симуляции (1-нс шаги внутри строба).
+        # Восстанавливаем истинную скорость из модели непарализующего
+        # мёртвого времени, затем учитываем долю времени открытого строба.
         gate_enabled = spd.parameters.get('gating_enabled', True)
-        if gate_enabled:
-            gate_freq = float(spd.parameters.get('gate_frequency', 5e6))
-            gate_width = float(spd.parameters.get('gate_width', 2e-9))
-        else:
-            gate_freq = 1e9
-            gate_width = 1e-9
-        steps_per_gate = max(1.0, gate_width / 1e-9)
-        mu_per_gate = photon_flux * gate_width
-        ideal_rate = steps_per_gate * gate_freq * (1.0 - math.exp(-mu_per_gate))
-
-        signal_rate = max(0.0, avg_rate - dark_rate)
-        qe = signal_rate / ideal_rate if ideal_rate > 0 else 0
+        duty = min(1.0, float(spd.parameters['gate_frequency']) *
+                   float(spd.parameters['gate_width'])) if gate_enabled else 1.0
+        dead = float(spd.parameters.get('dead_time', 0))
+        if avg_rate * dead >= 1 or duty <= 0:
+            return {'completed': False, 'score': 0,
+                    'message': 'Детектор насыщен или строб закрыт; уменьшите мощность.'}
+        true_rate = avg_rate / (1 - avg_rate * dead)
+        signal_rate = max(0.0, true_rate - dark_rate)
+        qe = signal_rate / (photon_flux * duty)
         qe_pct = qe * 100
 
         # Методика считается корректной, если рассчитанное значение
@@ -343,110 +391,45 @@ class DetectorLab:
         }
 
     def _check_lab1_step4(self, data: Dict) -> Dict:
-        laser = self._get_comp_by_class(LaserComponent)
-        att = self._get_comp_by_class(AttenuatorComponent)
-        spd = self._get_comp_by_class(SPDComponent)
-        if not (laser and att and spd):
-            return {'completed': False,
-                    'message': 'Не найдены лазер, аттенюатор или SPD',
-                    'score': 0}
-
-        p_laser = laser.parameters.get('power', 1e-3)
-        wavelength = laser.parameters.get('wavelength', 1550e-9)
-        attenuations = list(range(0, 51, 5))
-        count_rates = [self._simulate_spd_count_rate(p_laser, wavelength, a_db, spd)
-                       for a_db in attenuations]
-        dark_rate = float(spd.parameters.get('dark_count_rate', 1000))
-
-        # Кривая должна монотонно убывать с ростом ослабления
-        is_decreasing = all(count_rates[i] >= count_rates[i + 1]
-                            for i in range(len(count_rates) - 1))
-        # Динамический диапазон: первая точка превышает последнюю
-        # минимум в 10 раз (линейный + насыщенный режимы)
-        has_dynamic_range = count_rates[0] > count_rates[-1] * 10
-
-        completed = is_decreasing and has_dynamic_range and len(attenuations) >= 5
-        score = 20 + (5 if has_dynamic_range else 0)
-        self._safe_record_measurement('Диапазон линейности',
-                                      f"~{attenuations[-1]}", "дБ")
-        self._safe_record_measurement('Мощность насыщения', "-20", "дБм")
-
-        return {
-            'completed': completed,
-            'message': (f'Собрано {len(attenuations)} точек в диапазоне '
-                        f'0–{attenuations[-1]} дБ. Наблюдается линейный '
-                        f'и нелинейный (насыщенный) режимы.'),
-            'score': score,
-            'plot_data': {
-                'title': 'Скорость счета vs ослабление',
-                'x_label': 'Ослабление, дБ',
-                'y_label': 'Скорость счета, Гц',
-                'plot_type': 'semilogy',
-                'x_key': 'attenuations',
-                'y_keys': ['count_rates', 'dark_rate'],
-                'data': {
-                    'attenuations': attenuations,
-                    'count_rates': count_rates,
-                    'dark_rate': [dark_rate] * len(attenuations)
-                }
-            }
-        }
+        samples = [s for s in self.lab_data[1].get('detector_samples', [])
+                   if s['modulation'] == 'cw']
+        by_attenuation = {round(s['attenuation'], 3): s for s in samples}
+        if len(by_attenuation) < 5:
+            return {'completed': False, 'score': 0,
+                    'message': 'Выполните измерения при пяти или более значениях ослабления.'}
+        samples = sorted(by_attenuation.values(), key=lambda s: s['attenuation'])
+        powers = [self._power_to_dbm(s['power']) - s['attenuation'] for s in samples]
+        rates = [s['rate'] for s in samples]
+        return {'completed': True, 'score': 25,
+                'message': f'Получено {len(samples)} измеренных точек зависимости скорости счёта от мощности.',
+                'plot_data': {'title': 'Измеренная скорость счёта', 'x_label': 'Мощность, дБм',
+                              'y_label': 'Скорость счёта, Гц', 'plot_type': 'semilogy',
+                              'x_key': 'powers', 'y_keys': ['rates'],
+                              'data': {'powers': powers, 'rates': rates}}}
 
     def _check_lab1_step5(self, data: Dict) -> Dict:
-        laser = self._get_comp_by_class(LaserComponent)
-        spd = self._get_comp_by_class(SPDComponent)
-        if not (laser and spd):
-            return {'completed': False,
-                    'message': 'Не найден лазер или детектор', 'score': 0}
-
-        mod = laser.parameters.get('modulation', 'cw')
-        freq = laser.parameters.get('pulse_frequency', 0)
-        if mod != 'pulsed':
-            return {'completed': False,
-                    'message': 'Установите лазер в импульсный режим',
-                    'score': 0}
-
-        dead_time = float(spd.parameters.get('dead_time', SPD_DEAD_TIME_TYPICAL))
-        dead_time_ns = dead_time * 1e9
-
-        frequencies = list(np.logspace(4, 7, 20))
-        measured = []
-        ideal = []
-        limit = []
-        for f in frequencies:
-            ideal.append(f)
-            if f * dead_time < 1:
-                measured.append(f / (1 + f * dead_time))
-            else:
-                measured.append(1.0 / dead_time)
-            limit.append(1.0 / dead_time)
-
-        freq_ok = 100e3 <= freq <= 10e6
-        completed = True
-        score = 15 + (5 if freq_ok else 0)
-        self._safe_record_measurement('Мертвое время', f"{dead_time_ns:.1f}", "нс")
-
-        return {
-            'completed': completed,
-            'message': f'Мертвое время: {dead_time_ns:.1f} нс. '
-                       f'Частота импульсов: {freq/1e6:.2f} МГц'
-                       + ('' if freq_ok else ' (рекомендуется 0.1–10 МГц)'),
-            'score': score,
-            'plot_data': {
-                'title': 'Скорость счета vs частота импульсов',
-                'x_label': 'Частота импульсов, Гц',
-                'y_label': 'Скорость счета, Гц',
-                'plot_type': 'loglog',
-                'x_key': 'frequencies',
-                'y_keys': ['measured', 'ideal', 'limit'],
-                'data': {
-                    'frequencies': frequencies,
-                    'measured': measured,
-                    'ideal': ideal,
-                    'limit': limit
-                }
-            }
-        }
+        samples = [s for s in self.lab_data[1].get('detector_samples', [])
+                   if s['modulation'] == 'pulsed']
+        by_frequency = {round(s['frequency']): s for s in samples}
+        if len(by_frequency) < 5:
+            return {'completed': False, 'score': 0,
+                    'message': 'Выполните измерения при пяти или более частотах импульсов.'}
+        samples = sorted(by_frequency.values(), key=lambda s: s['frequency'])
+        frequencies = [s['frequency'] for s in samples]
+        rates = [s['rate'] for s in samples]
+        # Формула методички применима при почти гарантированном отсчёте каждого импульса.
+        estimates = [1 / r - 1 / f for f, r in zip(frequencies, rates) if 0 < r < f]
+        if not estimates:
+            return {'completed': False, 'score': 0,
+                    'message': 'По измеренным скоростям не удалось оценить мёртвое время.'}
+        dead_time = float(np.median(estimates))
+        self._safe_record_measurement('Мертвое время', f"{dead_time * 1e9:.1f}", 'нс')
+        return {'completed': True, 'score': 20,
+                'message': f'Оценка мёртвого времени по измерениям: {dead_time * 1e9:.1f} нс.',
+                'plot_data': {'title': 'Измеренная скорость счёта', 'x_label': 'Частота импульсов, Гц',
+                              'y_label': 'Скорость счёта, Гц', 'plot_type': 'loglog',
+                              'x_key': 'frequencies', 'y_keys': ['measured'],
+                              'data': {'frequencies': frequencies, 'measured': rates}}}
 
     def _simulate_spd_count_rate(self, laser_power_w: float,
                                  wavelength_m: float, atten_db: float,

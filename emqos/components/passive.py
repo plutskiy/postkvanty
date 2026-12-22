@@ -30,7 +30,8 @@ class BeamSplitterComponent(OpticalComponent):
             }
         else:
             self.ports = {
-                'input': {'type': 'input', 'position': (0.0, 0.5)},
+                'input': {'type': 'input', 'position': (0.0, 0.25)},
+                'input2': {'type': 'input', 'position': (0.0, 0.75)},
                 'output1': {'type': 'output', 'position': (1.0, 0.25)},
                 'output2': {'type': 'output', 'position': (1.0, 0.75)}
             }
@@ -46,6 +47,7 @@ class BeamSplitterComponent(OpticalComponent):
             'temperature': 25.0,
             'reflection': -50.0,
             'phase_imbalance': 0.05,
+            'combine_inputs': False,
             'polarization_crosstalk': -25.0
         }
         
@@ -55,6 +57,7 @@ class BeamSplitterComponent(OpticalComponent):
             'output2_power_history': deque(maxlen=1000),
             'imbalance_history': deque(maxlen=1000)
         }
+        self._pending_inputs = {}
     
     def _draw_icon(self, canvas: Canvas):
         center_x = self.x + self.width // 2
@@ -106,6 +109,8 @@ class BeamSplitterComponent(OpticalComponent):
         """Деление входного сигнала"""
         if not input_signal.pulses:
             return {}
+        if not self.polarizing and self.parameters.get('combine_inputs', False):
+            return self._combine_signals(input_signal, input_port, current_time)
         
         outputs = {}
         
@@ -176,6 +181,76 @@ class BeamSplitterComponent(OpticalComponent):
             self.performance_metrics['output2_power'].append(output2_power)
         
         return outputs
+
+    def _combine_signals(self, signal, input_port, current_time):
+        """Смешать синхронные поля двух входов с учётом поляризации."""
+        if input_port not in ('input', 'input2'):
+            return {}
+        # Несовпавшие по времени импульсы не интерферируют. Ограничиваем
+        # буфер, чтобы разорванное плечо не приводило к утечке памяти.
+        key = current_time
+        pending = self._pending_inputs.setdefault(key, {})
+        pending[input_port] = signal
+        while len(self._pending_inputs) > 1024:
+            del self._pending_inputs[next(iter(self._pending_inputs))]
+        if 'input' not in pending or 'input2' not in pending:
+            return {}
+        first, second = pending['input'], pending['input2']
+        del self._pending_inputs[key]
+        if len(first.pulses) != 1 or len(second.pulses) != 1:
+            return {}
+        a, b = first.pulses[0], second.pulses[0]
+        ratio = min(1.0, max(0.0, self.parameters['splitting_ratio']))
+        loss = 10 ** (-(self.parameters['insertion_loss'] + self.parameters['excess_loss']) / 10)
+        field_a = np.sqrt(max(a.power, 0.0)) * np.exp(1j * a.phase) * a.polarization
+        field_b = np.sqrt(max(b.power, 0.0)) * np.exp(1j * b.phase) * b.polarization
+        fields = (np.sqrt(ratio) * field_a + 1j * np.sqrt(1 - ratio) * field_b,
+                  1j * np.sqrt(1 - ratio) * field_a + np.sqrt(ratio) * field_b)
+        outputs = {}
+        for port, field in zip(('output1', 'output2'), fields):
+            power = float(np.vdot(field, field).real * loss)
+            pulse = a.clone()
+            pulse.power = power
+            pulse.photon_number = power * pulse.duration * pulse.wavelength / (6.62607015e-34 * 299792458.0)
+            if power > 0:
+                pulse.polarization = field / np.linalg.norm(field)
+            pulse.phase = 0.0
+            result = OpticalSignal()
+            result.add_pulse(pulse)
+            outputs[port] = result
+            self.performance_metrics[f'{port}_power'].append(power)
+        self.performance_metrics['input_power'].append(a.power + b.power)
+        return outputs
+
+
+class FaradayMirrorComponent(OpticalComponent):
+    """Зеркало с поворотом поляризации на 90 градусов при отражении."""
+
+    def __init__(self, component_id, x, y):
+        super().__init__(component_id, 'Зеркало Фарадея', x, y)
+        self.ports = {
+            'input': {'type': 'input', 'position': (0.0, 0.3)},
+            'output': {'type': 'output', 'position': (0.0, 0.7)},
+        }
+
+    def _init_parameters(self):
+        self.parameters = {'reflectivity': 0.98, 'enabled': True}
+        self.state = {}
+
+    def _draw_icon(self, canvas):
+        canvas.create_line(self.x + 55, self.y + 28, self.x + 55, self.y + 60,
+                           fill='#C4B5FD', width=4)
+
+    def process_signal(self, input_signal, input_port, current_time):
+        if not self.parameters['enabled']:
+            return {}
+        result = input_signal.clone()
+        reflectivity = min(1.0, max(0.0, float(self.parameters['reflectivity'])))
+        for pulse in result.pulses:
+            pulse.power *= reflectivity
+            pulse.photon_number *= reflectivity
+            pulse.polarization = np.array([-pulse.polarization[1], pulse.polarization[0]])
+        return {'output': result}
 
 
 class AttenuatorComponent(OpticalComponent):
@@ -301,6 +376,7 @@ class CirculatorComponent(OpticalComponent):
         self.ports = {
             'port1': {'type': 'input', 'position': (0.0, 0.33)},
             'port2': {'type': 'output', 'position': (0.5, 1.0)},
+            'return': {'type': 'input', 'position': (0.5, 0.0)},
             'port3': {'type': 'output', 'position': (1.0, 0.67)}
         }
     
@@ -388,7 +464,7 @@ class CirculatorComponent(OpticalComponent):
         if self.parameters['direction'] == '1→2→3':
             if input_port == 'port1':
                 outputs['port2'] = output_signal
-            elif input_port == 'port2':
+            elif input_port in ('port2', 'return'):
                 outputs['port3'] = output_signal
             elif input_port == 'port3':
                 isolation_factor = 10 ** (-self.parameters['isolation'] / 10)

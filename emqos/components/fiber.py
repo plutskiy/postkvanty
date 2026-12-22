@@ -30,7 +30,10 @@ class FiberComponent(OpticalComponent):
         
         self.ports = {
             'input': {'type': 'input', 'position': (0.0, 0.5)},
-            'output': {'type': 'output', 'position': (1.0, 0.5)}
+            'output': {'type': 'output', 'position': (1.0, 0.5)},
+            'return_input': {'type': 'input', 'position': (1.0, 0.8)},
+            'return_output': {'type': 'output', 'position': (0.0, 1.0)},
+            'backscatter': {'type': 'output', 'position': (0.0, 0.8)}
         }
     
     def _init_parameters(self):
@@ -52,7 +55,13 @@ class FiberComponent(OpticalComponent):
             'brillouin_gain_coefficient': 5e-11,
             'effective_area': 80e-12,
             'mode_field_diameter': 10.4e-6,
-            'polarization_mode_dispersion': 0.1
+            'polarization_mode_dispersion': 0.1,
+            'backscatter_enabled': False,
+            'backscatter_fraction': 1e-5,
+            'end_reflectivity': 0.036,
+            'defect_position_km': 5.0,
+            'defect_loss_db': 0.5,
+            'defect_reflectivity': 0.0001,
         }
         
         self.state = {
@@ -267,4 +276,36 @@ class FiberComponent(OpticalComponent):
         self.performance_metrics['total_dispersion_ps'].append(total_dispersion)
         self.performance_metrics['nonlinear_phase_shift'].append(total_nonlinear_phase)
         
-        return {'output': output_signal}
+        outputs = {('return_output' if input_port == 'return_input' else 'output'): output_signal}
+        if input_port != 'return_input' and self.parameters.get('backscatter_enabled'):
+            outputs['backscatter'] = self._backscatter(input_signal)
+        return outputs
+
+    def _backscatter(self, input_signal):
+        """Дискретная модель двухпроходного обратного рассеяния и отражений."""
+        result = OpticalSignal()
+        length = max(0.0, float(self.parameters['length']))
+        n = float(self.parameters['refractive_index'])
+        alpha = float(self.parameters['attenuation'])
+        defect = float(self.parameters['defect_position_km'])
+        for source in input_signal.pulses:
+            positions = np.linspace(0, length, 201)
+            for position in positions:
+                loss = alpha * 2 * position
+                if 0 <= defect <= position:
+                    loss += 2 * float(self.parameters['defect_loss_db'])
+                reflected = float(self.parameters['backscatter_fraction'])
+                if abs(position - defect) <= length / 400:
+                    reflected += float(self.parameters['defect_reflectivity'])
+                if position == length:
+                    reflected += float(self.parameters['end_reflectivity'])
+                pulse = source.clone()
+                pulse.emission_time = source.timestamp
+                delta_nm = (source.wavelength - self.parameters['zero_dispersion_wavelength']) * 1e9
+                dispersion_delay = 2 * position * self.parameters['dispersion'] * delta_nm * 1e-12
+                pulse.timestamp = source.timestamp + 2 * position * 1000 * n / C_LIGHT + dispersion_delay
+                factor = max(0.0, reflected) * 10 ** (-loss / 10)
+                pulse.power *= factor
+                pulse.photon_number *= factor
+                result.add_pulse(pulse)
+        return result

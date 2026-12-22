@@ -1,6 +1,9 @@
+import pytest
+
 from emqos.components.detector import SPDComponent
 from emqos.components.fiber import FiberComponent
 from emqos.components.laser import LaserComponent
+from emqos.components.passive import CirculatorComponent, FaradayMirrorComponent
 from emqos.physics.constants import C_LIGHT
 from emqos.physics.signals import OpticalPulse, OpticalSignal
 from emqos.simulation.delivery import DeliveryQueue
@@ -52,3 +55,27 @@ def test_delivery_queue_orders_timestamps_and_preserves_equal_time_fifo():
     assert queue.pop_due(2.0).connection == first
     assert queue.pop_due(2.0).connection == third
     assert queue.pop_due(2.0) is None
+
+
+def test_faraday_mirror_returns_light_through_circulator():
+    engine = SimulationEngine()
+    laser = LaserComponent('laser', 0, 0)
+    circ = CirculatorComponent('circ', 0, 0)
+    fiber = FiberComponent('fiber', 0, 0, length_km=0.01)
+    mirror = FaradayMirrorComponent('mirror', 0, 0)
+    detector = SPDComponent('detector', 0, 0)
+    received = []
+    detector.process_signal = lambda signal, port, time: received.append(signal) or {}
+    for component in (laser, circ, fiber, mirror, detector):
+        engine.add_component(component)
+    for connection in [('laser', 'output', 'circ', 'port1'),
+                       ('circ', 'port2', 'fiber', 'input'),
+                       ('fiber', 'output', 'mirror', 'input'),
+                       ('mirror', 'output', 'fiber', 'return_input'),
+                       ('fiber', 'return_output', 'circ', 'return'),
+                       ('circ', 'port3', 'detector', 'input')]:
+        assert engine.connect_components(*connection)
+    engine.time_step = 1e-6
+    engine._simulation_step()
+    assert received
+    assert abs(received[0].pulses[0].polarization[1]) == pytest.approx(1.0)

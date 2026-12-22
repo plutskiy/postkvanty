@@ -12,6 +12,7 @@ from emqos.components.passive import (
     AttenuatorComponent,
     BeamSplitterComponent,
     CirculatorComponent,
+    FaradayMirrorComponent,
 )
 from emqos.ui.widgets import ModernButton, ModernIconButton, make_icon_photo
 
@@ -314,6 +315,7 @@ class ApplicationLayout:
             ("Поляр. светоделитель", lambda cid, x, y: BeamSplitterComponent(cid, x, y, polarizing=True)),
             ("Аттенюатор", AttenuatorComponent),
             ("Циркулятор", CirculatorComponent),
+            ("Зеркало Фарадея", FaradayMirrorComponent),
         )),
         ("Активные элементы", (
             ("Фазовый модулятор", PhaseModulatorComponent),

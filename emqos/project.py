@@ -13,7 +13,7 @@ from emqos.components.detector import SPDComponent
 from emqos.components.fiber import FiberComponent
 from emqos.components.instruments import PowerMeterComponent, SpectrumAnalyzerComponent
 from emqos.components.laser import LaserComponent
-from emqos.components.passive import AttenuatorComponent, BeamSplitterComponent, CirculatorComponent
+from emqos.components.passive import AttenuatorComponent, BeamSplitterComponent, CirculatorComponent, FaradayMirrorComponent
 from emqos.simulation.engine import SimulationEngine
 
 logger = logging.getLogger(__name__)
@@ -22,7 +22,7 @@ COMPONENT_TYPES = {
     cls.__name__: cls for cls in (
         OpticalAmplifierComponent, PhaseModulatorComponent, SPDComponent, FiberComponent,
         PowerMeterComponent, SpectrumAnalyzerComponent, LaserComponent, AttenuatorComponent,
-        BeamSplitterComponent, CirculatorComponent,
+        BeamSplitterComponent, CirculatorComponent, FaradayMirrorComponent,
     )
 }
 

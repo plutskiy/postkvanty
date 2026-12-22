@@ -10,7 +10,7 @@ from emqos.components.active import PhaseModulatorComponent
 from emqos.components.detector import SPDComponent
 from emqos.components.fiber import FiberComponent
 from emqos.components.laser import LaserComponent
-from emqos.components.passive import BeamSplitterComponent, CirculatorComponent
+from emqos.components.passive import BeamSplitterComponent, CirculatorComponent, FaradayMirrorComponent
 
 
 logger = logging.getLogger(__name__)
@@ -144,6 +144,8 @@ class InterferometerLab:
         }
 
     def _setup_lab2_scheme(self):
+        self.simulation_engine.lab_step = None
+        self.simulation_engine.time_step = 1e-9
         laser = LaserComponent("laser1", 200, 200)
         laser.update_parameter('power', 1e-3)
         laser.update_parameter('modulation', 'cw')
@@ -160,6 +162,7 @@ class InterferometerLab:
         self.simulation_engine.add_component(pm2)
 
         sp2 = BeamSplitterComponent("splitter2", 500, 200, False)
+        sp2.update_parameter('combine_inputs', True)
         self.simulation_engine.add_component(sp2)
 
         d1 = SPDComponent("detector1", 600, 150)
@@ -171,7 +174,7 @@ class InterferometerLab:
         self.simulation_engine.connect_components('splitter1', 'output1', 'phase_mod1', 'input')
         self.simulation_engine.connect_components('splitter1', 'output2', 'phase_mod2', 'input')
         self.simulation_engine.connect_components('phase_mod1', 'output', 'splitter2', 'input')
-        self.simulation_engine.connect_components('phase_mod2', 'output', 'splitter2', 'input')
+        self.simulation_engine.connect_components('phase_mod2', 'output', 'splitter2', 'input2')
         self.simulation_engine.connect_components('splitter2', 'output1', 'detector1', 'input')
         self.simulation_engine.connect_components('splitter2', 'output2', 'detector2', 'input')
 
@@ -227,163 +230,92 @@ class InterferometerLab:
         }
 
     def _check_lab2_step2(self, data: Dict) -> Dict:
-        dets = self._get_comps_by_class(SPDComponent)
-        if len(dets) < 2:
-            return {'completed': False,
-                    'message': 'Нужно 2 детектора для наблюдения противофазности',
-                    'score': 0}
+        combiners = [c for c in self._get_comps_by_class(BeamSplitterComponent)
+                     if c.parameters.get('combine_inputs')]
+        if not combiners:
+            return {'completed': False, 'score': 0, 'message': 'Добавьте объединяющий светоделитель.'}
+        p1 = list(combiners[0].performance_metrics.get('output1_power', []))
+        p2 = list(combiners[0].performance_metrics.get('output2_power', []))
+        if not p1 or not p2:
+            return {'completed': False, 'score': 0,
+                    'message': 'Запустите симуляцию и проверьте соединения обоих плеч.'}
+        return {'completed': True, 'score': 15,
+                'message': f'Измерены мощности на выходах: {p1[-1]:.3g} и {p2[-1]:.3g} Вт.',
+                'plot_data': {'title': 'Мощности выходов интерферометра',
+                              'x_label': 'Шаг симуляции', 'y_label': 'Мощность, Вт',
+                              'data': {'Выход 1': p1[-100:], 'Выход 2': p2[-100:]}}}
 
-        rates = []
-        for d in dets:
-            cr = d.performance_metrics.get('count_rate', [])
-            if not cr:
-                return {'completed': False,
-                        'message': 'Запустите симуляцию для сбора статистики',
-                        'score': 0}
-            rates.append(float(np.mean(cr[-10:])))
-
-        # Проверка, что оба детектора что-то считают
-        if min(rates) < 1:
-            return {'completed': False,
-                    'message': 'Один из детекторов не регистрирует сигнал. '
-                               'Проверьте схему.',
-                    'score': 0}
-
-        # Проверка стабильности суммы
-        hist1 = dets[0].performance_metrics.get('count_rate', [])[-30:]
-        hist2 = dets[1].performance_metrics.get('count_rate', [])[-30:]
-        n = min(len(hist1), len(hist2))
-        if n >= 5:
-            sums = [hist1[i] + hist2[i] for i in range(n)]
-            sum_var = float(np.std(sums)) / (float(np.mean(sums)) + 1e-9)
-        else:
-            sum_var = 1.0
-
-        stable = sum_var < 0.5
-        return {
-            'completed': True,
-            'message': f'Интерференция наблюдается: SPD1={rates[0]:.0f} Гц, '
-                       f'SPD2={rates[1]:.0f} Гц. '
-                       f'{"Сумма стабильна" if stable else "Сумма флуктуирует"}',
-            'score': 15 if stable else 10,
-            'plot_data': {
-                'title': 'Скорости счета двух детекторов',
-                'x_label': 'Шаг симуляции',
-                'y_label': 'Скорость счета, Гц',
-                'data': {
-                    'SPD1': list(hist1),
-                    'SPD2': list(hist2)
-                }
-            }
-        }
+    def _interferometer_measurements(self):
+        samples = self.lab_data[2].get('interferometer_samples', [])
+        return sorted(samples, key=lambda row: row[0])
 
     def _check_lab2_step3(self, data: Dict) -> Dict:
-        pms = self._get_comps_by_class(PhaseModulatorComponent)
-        dets = self._get_comps_by_class(SPDComponent)
-        if not pms or len(dets) < 2:
-            return {'completed': False,
-                    'message': 'Нужны фазовый модулятор и 2 детектора',
-                    'score': 0}
-
-        pm = pms[0]
-        v_pi = float(pm.parameters.get('v_pi', 3.5))
-
-        # Синтетическая кривая: V(φ) как функция напряжения
-        voltages = list(np.linspace(0, 2 * v_pi, 41))
-        i_max = 1.0
-        # Выход первого детектора: 1 - cos²(πV/(2Vπ)) — модельная кривая
-        intensity1 = [0.5 * (1 - math.cos(math.pi * v / v_pi)) for v in voltages]
-        intensity2 = [0.5 * (1 + math.cos(math.pi * v / v_pi)) for v in voltages]
-
-        I_max = max(max(intensity1), max(intensity2))
-        I_min = min(min(intensity1), min(intensity2))
-        visibility = (I_max - I_min) / (I_max + I_min) if (I_max + I_min) > 0 else 0
-        visibility_pct = visibility * 100
-
-        self._safe_record_measurement('Видность', f"{visibility_pct:.1f}", "%")
-        self._safe_record_measurement('V_pi', f"{v_pi:.2f}", "В")
-
-        score = 20 + (5 if visibility_pct > 90 else 0)
-        return {
-            'completed': True,
-            'message': f'Видность интерференции: {visibility_pct:.1f}%. '
-                       f'Контраст {"высокий" if visibility_pct > 90 else "средний"}.',
-            'score': score,
-            'plot_data': {
-                'title': 'Интерференционные кривые двух выходов',
-                'x_label': 'Напряжение, В',
-                'y_label': 'Интенсивность (отн. ед.)',
-                'x_key': 'voltages',
-                'y_keys': ['intensity1', 'intensity2'],
-                'data': {
-                    'voltages': voltages,
-                    'intensity1': intensity1,
-                    'intensity2': intensity2
-                }
-            }
-        }
+        samples = self._interferometer_measurements()
+        if len(samples) < 3:
+            return {'completed': False, 'score': 0,
+                    'message': 'Запустите симуляцию и измерьте выходы минимум при трёх напряжениях.'}
+        volts = [row[0] for row in samples]
+        one = [row[1] for row in samples]
+        two = [row[2] for row in samples]
+        high, low = max(one), min(one)
+        visibility = (high - low) / (high + low) if high + low > 0 else 0
+        self._safe_record_measurement('Видность', f"{visibility * 100:.1f}", '%')
+        return {'completed': True, 'score': 25,
+                'message': f'Измеренная видность первого выхода: {visibility * 100:.1f}%.',
+                'plot_data': {'title': 'Измеренная интерференционная кривая',
+                              'x_label': 'Напряжение, В', 'y_label': 'Мощность, Вт',
+                              'x_key': 'voltages', 'y_keys': ['output1', 'output2'],
+                              'data': {'voltages': volts, 'output1': one, 'output2': two}}}
 
     def _check_lab2_step4(self, data: Dict) -> Dict:
-        pms = self._get_comps_by_class(PhaseModulatorComponent)
-        if not pms:
-            return {'completed': False,
-                    'message': 'Добавьте фазовый модулятор в схему',
-                    'score': 0}
-
-        pm = pms[0]
-        v_pi = float(pm.parameters.get('v_pi', 3.5))
-
-        # Модельная передаточная характеристика
-        voltages = list(np.linspace(0, 2 * v_pi, 101))
-        intensity = [0.5 * (1 + math.cos(math.pi * v / v_pi)) for v in voltages]
-
-        # Найдём первый минимум
-        v_meas = None
-        for i, val in enumerate(intensity):
-            if i > 0 and val < intensity[i - 1] and val < 0.05:
-                v_meas = voltages[i]
-                break
-        if v_meas is None:
-            v_meas = v_pi
-
-        err = abs(v_meas - v_pi) / max(v_pi, 1e-9) * 100
-        score = 25 if err < 5 else (20 if err < 15 else 15)
-        self._safe_record_measurement('V_pi измеренное', f"{v_meas:.3f}", "В")
-
-        return {
-            'completed': True,
-            'message': f'Vπ = {v_meas:.3f} В (паспортное {v_pi:.2f} В, '
-                       f'погрешность {err:.1f}%)',
-            'score': score,
-            'plot_data': {
-                'title': 'Передаточная характеристика интерферометра',
-                'x_label': 'Напряжение, В',
-                'y_label': 'Интенсивность (отн. ед.)',
-                'x_key': 'voltages',
-                'y_keys': ['intensity'],
-                'data': {'voltages': voltages, 'intensity': intensity}
-            }
-        }
+        samples = self._interferometer_measurements()
+        if len(samples) < 5:
+            return {'completed': False, 'score': 0,
+                    'message': 'Снимите не менее пяти измерений при разных напряжениях.'}
+        voltages = [row[0] for row in samples]
+        intensity = [row[1] for row in samples]
+        minimum, maximum = int(np.argmin(intensity)), int(np.argmax(intensity))
+        voltage = abs(voltages[maximum] - voltages[minimum])
+        if voltage <= 0:
+            return {'completed': False, 'score': 0, 'message': 'Не удалось определить Vπ.'}
+        self._safe_record_measurement('V_pi измеренное', f"{voltage:.3f}", 'В')
+        return {'completed': True, 'score': 25,
+                'message': f'Расстояние между наблюдаемыми максимумом и минимумом: {voltage:.3f} В.',
+                'plot_data': {'title': 'Измеренная характеристика интерферометра',
+                              'x_label': 'Напряжение, В', 'y_label': 'Мощность, Вт',
+                              'x_key': 'voltages', 'y_keys': ['intensity'],
+                              'data': {'voltages': voltages, 'intensity': intensity}}}
 
     def _check_lab2_step5(self, data: Dict) -> Dict:
         circulators = self._get_comps_by_class(CirculatorComponent)
-        if not circulators:
+        mirrors = self._get_comps_by_class(FaradayMirrorComponent)
+        fibers = self._get_comps_by_class(FiberComponent)
+        if not circulators or not mirrors or not fibers:
             return {'completed': False,
-                    'message': 'Добавьте циркулятор для схемы Plug&Play',
+                    'message': 'Добавьте циркулятор, волокно и зеркало Фарадея.',
                     'score': 0}
-
-        # Проверка, что есть соединение «circ → port2» и «port3 → SPD»
-        ok = self._any_connection_class_pair(CirculatorComponent, FiberComponent,
-                                             src_port='port2') or \
-             self._any_connection_class_pair(CirculatorComponent, SPDComponent,
-                                             src_port='port3')
-
-        self._safe_record_measurement('Стабильность фазы', "<1°", "град")
+        ok = (self._any_connection_class_pair(CirculatorComponent, FiberComponent, src_port='port2')
+              and self._any_connection_class_pair(FiberComponent, FaradayMirrorComponent, src_port='output')
+              and self._any_connection_class_pair(FaradayMirrorComponent, FiberComponent, dst_port='return_input')
+              and self._any_connection_class_pair(FiberComponent, CirculatorComponent,
+                                                  src_port='return_output', dst_port='return')
+              and self._any_connection_class_pair(CirculatorComponent, SPDComponent, src_port='port3'))
+        if not ok:
+            return {'completed': False, 'score': 0,
+                    'message': 'Соедините циркулятор, волокно и зеркало по прямому и обратному пути.'}
+        receiver_ids = {dst for src, port, dst, _ in self.simulation_engine.connections
+                        if port == 'port3' and any(c.id == src for c in circulators)}
+        phases = [p for component_id in receiver_ids
+                  for p in self.simulation_engine.components[component_id].performance_metrics.get('received_phase', [])]
+        if len(phases) < 2:
+            return {'completed': False, 'score': 0,
+                    'message': 'Запустите симуляцию и соберите данные обратного сигнала.'}
+        stability = float(np.std(np.unwrap(phases))) * 180 / math.pi
+        self._safe_record_measurement('Стабильность фазы', f'{stability:.2f}', 'град')
         return {
             'completed': True,
-            'message': 'Схема Plug&Play собрана. '
-                       'Петля обратного хода через циркулятор активна.',
-            'score': 20 if ok else 15
+            'message': f'Обратный сигнал зарегистрирован; разброс фазы {stability:.2f}°.',
+            'score': 20
         }
 
     def _analyze_lab2_data(self):

@@ -169,6 +169,7 @@ class LabWorkManager(DetectorLab, InterferometerLab, ReflectometryLab, BB84Lab, 
         return True
 
     def _load_lab_scheme_template(self, lab_number: int):
+        self.simulation_engine.lab_step = None
         for comp_id in list(self.simulation_engine.components.keys()):
             self.simulation_engine.remove_component(comp_id)
 
@@ -218,6 +219,21 @@ class LabWorkManager(DetectorLab, InterferometerLab, ReflectometryLab, BB84Lab, 
 
     def _collect_step_data(self, lab_number: int, data: Dict):
         t = data.get('time', 0)
+        if lab_number == 2:
+            from emqos.components.active import PhaseModulatorComponent
+            from emqos.components.passive import BeamSplitterComponent
+            modulators = self._get_comps_by_class(PhaseModulatorComponent)
+            combiners = [c for c in self._get_comps_by_class(BeamSplitterComponent)
+                         if c.parameters.get('combine_inputs')]
+            if modulators and combiners:
+                combiner = combiners[0]
+                p1 = combiner.performance_metrics.get('output1_power', [])
+                p2 = combiner.performance_metrics.get('output2_power', [])
+                if p1 and p2:
+                    samples = self.lab_data[2].setdefault('interferometer_samples', [])
+                    sample = (float(modulators[0].parameters['applied_voltage']), p1[-1], p2[-1])
+                    if not samples or abs(sample[0] - samples[-1][0]) > 1e-9:
+                        samples.append(sample)
         for comp_id, comp in self.simulation_engine.components.items():
             for metric_name, values in comp.get_performance_metrics().items():
                 if values:
@@ -228,6 +244,23 @@ class LabWorkManager(DetectorLab, InterferometerLab, ReflectometryLab, BB84Lab, 
     def _process_simulation_results(self, lab_number: int, data: Dict):
         try:
             if lab_number == 1:
+                from emqos.components.detector import SPDComponent
+                from emqos.components.laser import LaserComponent
+                from emqos.components.passive import AttenuatorComponent
+                laser = self._get_comp_by_class(LaserComponent)
+                att = self._get_comp_by_class(AttenuatorComponent)
+                detector = self._get_comp_by_class(SPDComponent)
+                if laser and att and detector and laser.parameters.get('enabled', True):
+                    times = detector.performance_metrics.get('detection_time', [])
+                    rates = detector.performance_metrics.get('count_rate', [])
+                    start = self.simulation_engine.simulation_time - data.get('duration', 0)
+                    if times and rates and times[-1] >= start:
+                        sample = {'modulation': laser.parameters['modulation'],
+                                  'frequency': float(laser.parameters['pulse_frequency']),
+                                  'attenuation': float(att.parameters['attenuation']),
+                                  'power': float(laser.parameters['power']),
+                                  'rate': float(np.mean(rates[-10:]))}
+                        self.lab_data[1].setdefault('detector_samples', []).append(sample)
                 self._analyze_lab1_data()
             elif lab_number == 2:
                 self._analyze_lab2_data()

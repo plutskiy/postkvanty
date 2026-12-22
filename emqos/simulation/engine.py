@@ -10,6 +10,7 @@ from typing import Any, Callable, Dict, List, Tuple
 
 from emqos.components.base import OpticalComponent
 from emqos.components.laser import LaserComponent
+from emqos.components.detector import SPDComponent
 from emqos.physics.signals import OpticalSignal
 from emqos.simulation.delivery import DeliveryQueue
 from emqos.simulation.metrics_history import HISTORY_LIMIT
@@ -30,6 +31,7 @@ class SimulationEngine:
         self.simulation_time = 0.0
         self.time_step = 1e-9
         self.simulation_speed = 1.0
+        self.lab_step = None
         self.is_running = False
         self.paused = False
         self.max_simulation_time = 10.0
@@ -74,6 +76,7 @@ class SimulationEngine:
     def replace_scheme_from(self, project: 'SimulationEngine'):
         """Установить полностью разобранную схему, сохранив подписчиков движка."""
         self.reset_simulation()
+        self.lab_step = None
         logger.info("Установка схемы: %d компонентов, %d соединений",
                     len(project.components), len(project.connections))
         for component in self.components.values():
@@ -228,6 +231,12 @@ class SimulationEngine:
 
     def _simulation_step(self, *, end_time=None):
         """Выполнение одного шага симуляции"""
+        if self.lab_step is not None and self.lab_step(end_time):
+            if self.simulation_time >= self._next_metric_sample:
+                self._record_metric_samples()
+                self._next_metric_sample = self.simulation_time + self.metric_sample_interval
+                return True
+            return False
         self.system_metrics['active_components'] = sum(
             1 for c in self.components.values() 
             if c.parameters.get('enabled', True)
@@ -239,6 +248,16 @@ class SimulationEngine:
         
         sources = [c for c in self.components.values() 
                   if isinstance(c, LaserComponent) and c.parameters.get('enabled', True)]
+
+        # При выключенных источниках нет смысла проходить миллиард наносекундных
+        # шагов ради одной секунды измерения темновых отсчётов.
+        detectors = [c for c in self.components.values() if isinstance(c, SPDComponent)]
+        if not sources and detectors and self.event_queue.is_empty():
+            step_end = self.simulation_time + max(self.time_step, 1e-3)
+            if end_time is not None:
+                step_end = min(step_end, end_time)
+            for detector in detectors:
+                detector.sample_dark_interval(self.simulation_time, step_end)
         
         for source in sources:
             output_signals = source.process_signal(

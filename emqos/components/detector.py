@@ -227,6 +227,18 @@ class SPDComponent(OpticalComponent):
         """Расчет вероятности темнового отсчета"""
         dt = 1.0 / self.parameters['gate_frequency'] if self.parameters['gating_enabled'] else 1e-9
         return self.parameters['dark_count_rate'] * dt
+
+    def sample_dark_interval(self, start: float, end: float) -> None:
+        """Сэмплировать темновые события за интервал без входного света."""
+        if not self.parameters['enabled'] or end <= start:
+            return
+        rate = max(0.0, float(self.parameters['dark_count_rate']))
+        count = np.random.poisson(rate * (end - start))
+        for detection_time in sorted(np.random.uniform(start, end, count)):
+            detection_time = float(detection_time)
+            if detection_time >= self.state['dead_until']:
+                self._register_detection(detection_time, 0.0, 0.0)
+                self.state['timing_histogram'][int(detection_time * 1e9)] += 1
     
     def _calculate_afterpulse_probability(self, current_time: float) -> float:
         """Расчет вероятности остаточного импульса"""
@@ -270,6 +282,15 @@ class SPDComponent(OpticalComponent):
     def process_signal(self, input_signal: OpticalSignal, input_port: str,
                       current_time: float) -> Dict[str, OpticalSignal]:
         """Детектирование оптического сигнала"""
+        if input_signal.pulses and self.parameters['enabled']:
+            self.performance_metrics['received_time'].append(current_time)
+            self.performance_metrics['received_power'].append(
+                sum(p.power for p in input_signal.pulses))
+            pulse = input_signal.pulses[0]
+            self.performance_metrics['received_wavelength'].append(pulse.wavelength)
+            self.performance_metrics['received_phase'].append(pulse.phase)
+            self.performance_metrics['emission_time'].append(
+                pulse.emission_time if pulse.emission_time is not None else current_time)
         if not self.parameters['enabled']:
             return {'electrical': self._create_electrical_signal(0.0, current_time, False)}
         

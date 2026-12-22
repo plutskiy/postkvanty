@@ -29,6 +29,7 @@ class LaserComponent(OpticalComponent):
             'linewidth': 1e6,  # Гц
             'pulse_frequency': 10e6,  # Гц
             'pulse_width': 1e-9,  # с
+            'timing_jitter_fraction': 0.01,
             'modulation': 'cw',  # 'cw', 'pulsed', 'modulated'
             'polarization_angle': 0.0,  # градусы
             'phase_noise': 0.01,  # рад
@@ -118,8 +119,8 @@ class LaserComponent(OpticalComponent):
             time_since_last = current_time - self.state['last_pulse_time']
             
             if time_since_last >= period:
-                jitter = random.gauss(0, period * 0.01)
-                actual_time = current_time + jitter
+                jitter = random.gauss(0, period * self.parameters.get('timing_jitter_fraction', 0.01))
+                actual_time = max(current_time, current_time + jitter)
                 
                 pulse_power = self.parameters['power'] * temp_factor * stability_noise * main_power_factor
                 pulse = OpticalPulse(

@@ -53,3 +53,6 @@ class DeliveryQueue:
 
     def clear(self) -> None:
         self._heap.clear()
+
+    def is_empty(self) -> bool:
+        return not self._heap
