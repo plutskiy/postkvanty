@@ -5,6 +5,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from emqos.ui.widgets import ModernButton
+from emqos.ui.markdown_text import render_markdown
 
 logger = logging.getLogger(__name__)
 
@@ -227,11 +228,15 @@ class DockPanels:
         self.lab_sub_notebook.add(theory_tab, text="Теория")
         theory_scroll = ttk.Scrollbar(theory_tab, orient=tk.VERTICAL)
         theory_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        theory_horizontal = ttk.Scrollbar(theory_tab, orient=tk.HORIZONTAL)
+        theory_horizontal.pack(side=tk.BOTTOM, fill=tk.X)
         self.lab_theory_text = tk.Text(theory_tab, bg=COLOR_SURFACE, fg=COLOR_TEXT,
                                        font=("Segoe UI", 9), wrap=tk.WORD, state=tk.DISABLED,
-                                       bd=0, padx=10, pady=10, yscrollcommand=theory_scroll.set)
+                                       bd=0, padx=10, pady=10, yscrollcommand=theory_scroll.set,
+                                       xscrollcommand=theory_horizontal.set)
         self.lab_theory_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(6, 0), pady=6)
         theory_scroll.config(command=self.lab_theory_text.yview)
+        theory_horizontal.config(command=self.lab_theory_text.xview)
 
         # --- Подвкладка 3: Прогресс по всем ЛР ---
         progress_tab = ttk.Frame(self.lab_sub_notebook)
@@ -281,21 +286,21 @@ class DockPanels:
             self._on_lab_step_select()
 
         # Заполняем подвкладку «Теория»
-        theory_lines = [f"ЛАБОРАТОРНАЯ РАБОТА №{lab['id']}", lab["title"], "", "ЦЕЛИ РАБОТЫ:"]
+        theory_lines = [f"# ЛАБОРАТОРНАЯ РАБОТА №{lab['id']}", lab["title"], "", "## ЦЕЛИ РАБОТЫ"]
         for i, obj in enumerate(lab.get("objectives", []), 1):
             theory_lines.append(f"{i}. {obj}")
         if lab.get("theory"):
-            theory_lines.extend(["", "ТЕОРЕТИЧЕСКАЯ ЧАСТЬ:", lab["theory"].strip()])
-        theory_lines.extend(["", "ПЛАН РАБОТЫ:"])
+            theory_lines.extend(["", "## ТЕОРЕТИЧЕСКАЯ ЧАСТЬ", lab["theory"].strip()])
+        theory_lines.extend(["", "## ПЛАН РАБОТЫ"])
         for step in lab.get("steps", []):
-            theory_lines.extend(["", f"Шаг {step['id']}: {step['title']}", step["instructions"]])
+            theory_lines.extend(["", f"### Шаг {step['id']}: {step['title']}", step["instructions"]])
         if lab.get("processing"):
-            theory_lines.extend(["", "ОБРАБОТКА РЕЗУЛЬТАТОВ ИЗМЕРЕНИЙ:", lab["processing"].strip()])
+            theory_lines.extend(["", "## ОБРАБОТКА РЕЗУЛЬТАТОВ ИЗМЕРЕНИЙ", lab["processing"].strip()])
         if lab.get("control_questions"):
-            theory_lines.extend(["", "КОНТРОЛЬНЫЕ ВОПРОСЫ:"])
+            theory_lines.extend(["", "## КОНТРОЛЬНЫЕ ВОПРОСЫ"])
             for i, q in enumerate(lab["control_questions"], 1):
                 theory_lines.append(f"{i}. {q}")
-        self._set_text_widget(self.lab_theory_text, "\n".join(theory_lines))
+        render_markdown(self.lab_theory_text, "\n".join(theory_lines))
         self._refresh_lab_progress()
 
     def _refresh_lab_progress(self):

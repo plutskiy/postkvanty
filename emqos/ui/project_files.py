@@ -23,6 +23,8 @@ class ProjectFiles:
         self.connection_start = None
         self.temp_line = None
         self.lab_manager.reset_lab_progress(notify=False)
+        if hasattr(self, '_scheme_histories'):
+            self._history_begin()
         self.visualization_engine.clear()
         self._clear_props_frame()
         self.no_selection_label.pack(pady=50)

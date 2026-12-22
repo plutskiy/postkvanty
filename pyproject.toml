@@ -7,7 +7,7 @@ name = "emqos"
 version = "4.0"
 requires-python = ">=3.14"
 description = "Симулятор оптических схем для лабораторных работ по квантовой оптике"
-dependencies = ["numpy", "matplotlib"]
+dependencies = ["numpy", "matplotlib", "pyobjc-framework-Cocoa; sys_platform == 'darwin'"]
 
 [project.optional-dependencies]
 dev = ["pytest"]

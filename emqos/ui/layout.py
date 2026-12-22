@@ -106,6 +106,10 @@ class ApplicationLayout:
         file_menu.add_command(label="Экспорт отчета", command=self.export_report)
         file_menu.add_separator()
         file_menu.add_command(label="Выход", command=self.on_closing, accelerator="Alt+F4")
+        edit_menu = tk.Menu(menubar, tearoff=0)
+        menubar.add_cascade(label="Правка", menu=edit_menu)
+        edit_menu.add_command(label="Отменить", command=self.undo_scheme, accelerator="Cmd+Z")
+        edit_menu.add_command(label="Повторить", command=self.redo_scheme, accelerator="Cmd+Shift+Z")
         
         sim_menu = tk.Menu(menubar, tearoff=0)
         menubar.add_cascade(label="Симуляция", menu=sim_menu)
@@ -137,6 +141,7 @@ class ApplicationLayout:
         lab_menu.add_command(label="ЛР3: Оптическая рефлектометрия", command=lambda: self.start_lab_work(3))
         lab_menu.add_command(label="ЛР4: Квантовая криптография (BB84)", command=lambda: self.start_lab_work(4))
         lab_menu.add_separator()
+        lab_menu.add_command(label="Сбросить схему к заготовке", command=self.reset_lab_scheme)
         lab_menu.add_command(label="Данные студента…", command=self.show_student_overlay)
         lab_menu.add_command(label="Менеджер лабораторных работ", command=self.show_lab_manager)
         
@@ -160,6 +165,12 @@ class ApplicationLayout:
         self.root.bind('<F5>', lambda e: self.start_simulation())
         self.root.bind('<F6>', lambda e: self.pause_simulation())
         self.root.bind('<F7>', lambda e: self.stop_simulation())
+        self.root.bind('<Command-z>', self.undo_scheme)
+        self.root.bind('<Command-Shift-z>', self.redo_scheme)
+        self.root.bind('<Command-Shift-Z>', self.redo_scheme)
+        self.root.bind('<Control-z>', self.undo_scheme)
+        self.root.bind('<Control-Shift-z>', self.redo_scheme)
+        self.root.bind('<Control-Shift-Z>', self.redo_scheme)
 
     def create_toolbar(self):
         bar_outer = tk.Frame(self.root, bg="#2A3140")
@@ -219,6 +230,7 @@ class ApplicationLayout:
                    icon_color="#7AA2FF", hover_icon_color="#A5BFFF",
                    fill="#172136", hover_fill="#1F2F4D", press_fill="#283C63",
                    border="#293C63", hover_border="#5B8CFF")
+        add_button("reset", "Сбросить схему лабораторной к заготовке", self.reset_lab_scheme)
         add_group_separator()
         # Индикаторы справа
         toolbar_frame.columnconfigure(col, weight=1)

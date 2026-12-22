@@ -4,6 +4,7 @@ import math
 from abc import ABC, abstractmethod
 from collections import defaultdict
 from tkinter import Canvas
+from tkinter import font as tkfont
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -23,8 +24,8 @@ class OpticalComponent(ABC, Observable):
         self.type = component_type
         self.x = x
         self.y = y
-        self.width = 100
-        self.height = 80
+        self.width = 150
+        self.height = 120
         self.selected = False
         self.rotation = 0
         self.mirrored = False
@@ -117,17 +118,24 @@ class OpticalComponent(ABC, Observable):
         # Отрисовка иконки
         self._draw_icon(canvas)
         
+        def fit_font(text, size, weight='normal'):
+            font = tkfont.Font(root=canvas, family='Segoe UI', size=size, weight=weight)
+            while size > 6 and font.measure(text) > self.width - 12:
+                size -= 1
+                font.configure(size=size)
+            return ('Segoe UI', size, weight)
+
         # Отрисовка метки типа
         canvas.create_text(
             self.x + self.width // 2, self.y + 13,
-            text=self.type, font=("Segoe UI", 9, "bold"),
+            text=self.type, font=fit_font(self.type, 9, 'bold'),
             fill="#F1F5F9", tags=("comp", f"comp_{self.id}", f"label_{self.id}")
         )
         
         # Отрисовка пользовательской метки
         canvas.create_text(
-            self.x + self.width // 2, self.y + self.height - 14,
-            text=self.label, font=("Segoe UI", 8),
+            self.x + self.width // 2, self.y + self.height - 11,
+            text=self.label, font=fit_font(self.label, 8),
             fill="#94A3B8", tags=("comp", f"comp_{self.id}", f"label_{self.id}")
         )
         
@@ -142,7 +150,18 @@ class OpticalComponent(ABC, Observable):
             )
             
             # Подписи портов (над линией связи, чтобы не перекрывать стрелки)
-            if port_info['type'] == 'input':
+            rel_x, rel_y = port_info['position']
+            if rel_y == 0.0:
+                canvas.create_text(
+                    x, y-8, text=port_name, font=("Segoe UI", 7), anchor="s",
+                    fill="#94A3B8", tags=("comp", f"comp_{self.id}", f"port_label_{self.id}_{port_name}")
+                )
+            elif rel_y == 1.0:
+                canvas.create_text(
+                    x, y+8, text=port_name, font=("Segoe UI", 7), anchor="n",
+                    fill="#94A3B8", tags=("comp", f"comp_{self.id}", f"port_label_{self.id}_{port_name}")
+                )
+            elif rel_x <= 0.5:
                 canvas.create_text(
                     x-7, y-9, text=port_name,
                     font=("Segoe UI", 7), anchor="e",

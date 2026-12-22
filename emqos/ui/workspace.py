@@ -1,6 +1,9 @@
 """Редактирование схемы и управление холстом."""
 
 import math
+import logging
+import sys
+from tkinter import font as tkfont
 
 from emqos.components.fiber import FiberComponent
 from emqos.ui.snapping import (
@@ -10,6 +13,8 @@ from emqos.ui.snapping import (
     find_intersecting_components,
     normalize_rect,
 )
+
+logger = logging.getLogger(__name__)
 
 
 class SchemeWorkspace:
@@ -25,13 +30,92 @@ class SchemeWorkspace:
         self.canvas.bind("<Control-MouseWheel>", self.on_mouse_wheel)
         self.canvas.bind("<Control-Button-4>", self.on_mouse_wheel)
         self.canvas.bind("<Control-Button-5>", self.on_mouse_wheel)
+        self.canvas.bind("<MouseWheel>", self.on_pan_wheel)
+        self.canvas.bind("<Shift-MouseWheel>", self.on_pan_horizontal_wheel)
+        self.canvas.bind("<Button-4>", self.on_pan_wheel)
+        self.canvas.bind("<Button-5>", self.on_pan_wheel)
+        self.canvas.bind("<Shift-Button-4>", self.on_pan_horizontal_wheel)
+        self.canvas.bind("<Shift-Button-5>", self.on_pan_horizontal_wheel)
         self.canvas.focus_set()
+        self._setup_trackpad_zoom()
+
+    def _setup_trackpad_zoom(self):
+        """Получает macOS pinch-события, которые Tk не преобразует в MouseWheel."""
+        self._magnify_monitor = None
+        self._scroll_monitor = None
+        if sys.platform != 'darwin':
+            return
+        try:
+            from AppKit import NSEvent, NSEventMaskMagnify, NSEventMaskScrollWheel, NSEventModifierFlagControl
+        except ImportError:
+            logger.warning("Жест масштабирования трекпадом недоступен: не установлен PyObjC")
+            return
+
+        def handle_magnify(event):
+            try:
+                x, y = self.canvas.winfo_pointerxy()
+                if self.canvas.winfo_containing(x, y) != self.canvas:
+                    return event
+                delta = event.magnification()
+                if delta:
+                    self._apply_zoom(max(0.1, 1.0 + delta),
+                                     x - self.canvas.winfo_rootx(), y - self.canvas.winfo_rooty())
+                return None
+            except Exception:
+                logger.exception("Ошибка обработки жеста масштабирования")
+                return event
+
+        self._magnify_monitor = NSEvent.addLocalMonitorForEventsMatchingMask_handler_(
+            NSEventMaskMagnify, handle_magnify)
+
+        def handle_scroll(event):
+            try:
+                x, y = self.canvas.winfo_pointerxy()
+                if (self.canvas.winfo_containing(x, y) != self.canvas or
+                        event.modifierFlags() & NSEventModifierFlagControl):
+                    return event
+                self._pan_view(-event.scrollingDeltaX(), -event.scrollingDeltaY())
+                return None
+            except Exception:
+                logger.exception("Ошибка обработки прокрутки трекпада")
+                return event
+
+        self._scroll_monitor = NSEvent.addLocalMonitorForEventsMatchingMask_handler_(
+            NSEventMaskScrollWheel, handle_scroll)
+
+    def _remove_trackpad_zoom(self):
+        for name in ('_magnify_monitor', '_scroll_monitor'):
+            monitor = getattr(self, name, None)
+            if monitor is not None:
+                from AppKit import NSEvent
+                NSEvent.removeMonitor_(monitor)
+                setattr(self, name, None)
+
+    def _pan_view(self, dx, dy):
+        self._move_view_to(self.canvas.canvasx(0) + dx, self.canvas.canvasy(0) + dy)
+
+    @staticmethod
+    def _wheel_delta(event):
+        number = getattr(event, 'num', None)
+        if number in (4, 5):
+            return 40 if number == 4 else -40
+        delta = getattr(event, 'delta', 0)
+        return delta / 3 if sys.platform == 'win32' else delta * 4
+
+    def on_pan_wheel(self, event):
+        self._pan_view(0, -self._wheel_delta(event))
+        return 'break'
+
+    def on_pan_horizontal_wheel(self, event):
+        self._pan_view(-self._wheel_delta(event), 0)
+        return 'break'
 
     def on_mouse_wheel(self, event):
         if event.num == 4 or (hasattr(event, 'delta') and event.delta > 0):
-            self._apply_zoom(1.1)
+            self._apply_zoom(1.1, event.x, event.y)
         elif event.num == 5 or (hasattr(event, 'delta') and event.delta < 0):
-            self._apply_zoom(0.9)
+            self._apply_zoom(1 / 1.1, event.x, event.y)
+        return "break"
 
     def zoom_in(self):
         self._apply_zoom(1.25)
@@ -39,24 +123,45 @@ class SchemeWorkspace:
     def zoom_out(self):
         self._apply_zoom(0.8)
 
-    def _apply_zoom(self, factor):
-        new_zoom = self.zoom_factor * factor
-        if new_zoom < self.MIN_ZOOM or new_zoom > self.MAX_ZOOM:
+    def _apply_zoom(self, factor, anchor_x=None, anchor_y=None):
+        new_zoom = min(self.MAX_ZOOM, max(self.MIN_ZOOM, self.zoom_factor * factor))
+        if new_zoom == self.zoom_factor:
             return
+        anchor_x = self.canvas.winfo_width() / 2 if anchor_x is None else anchor_x
+        anchor_y = self.canvas.winfo_height() / 2 if anchor_y is None else anchor_y
+        world_x = self.canvas.canvasx(anchor_x) / self.zoom_factor
+        world_y = self.canvas.canvasy(anchor_y) / self.zoom_factor
         self.zoom_factor = new_zoom
-        self.zoom_label.config(text=f"{int(self.zoom_factor*100)}%")
+        self.zoom_label.config(text=f"{round(self.zoom_factor*100)}%")
         self.redraw_all()
-        self.center_scheme()   # автоматически центрирует вид на схеме
+        self._move_view_to(world_x * new_zoom - anchor_x, world_y * new_zoom - anchor_y)
+
+    def _move_view_to(self, x, y):
+        region = self.canvas.tk.splitlist(self.canvas.cget('scrollregion'))
+        left, top, right, bottom = map(float, region)
+        self.canvas.xview_moveto((x - left) / max(1, right - left))
+        self.canvas.yview_moveto((y - top) / max(1, bottom - top))
+
+    def _draw_component_scaled(self, component):
+        component.draw(self.canvas)
+        tag = f"comp_{component.id}"
+        self.canvas.scale(tag, 0, 0, self.zoom_factor, self.zoom_factor)
+        for item in self.canvas.find_withtag(tag):
+            if self.canvas.type(item) == 'text':
+                font = tkfont.Font(root=self.canvas, font=self.canvas.itemcget(item, 'font'))
+                size = int(font.cget('size'))
+                scaled_size = max(1, round(abs(size) * self.zoom_factor))
+                font.configure(size=scaled_size if size >= 0 else -scaled_size)
+                actual = font.actual()
+                self.canvas.itemconfigure(item, font=(actual['family'], actual['size'],
+                                                     actual['weight'], actual['slant']))
 
     def redraw_all(self):
         self.visualization_engine.clear()
         selected_ids = self._get_selected_ids()
         for comp in self.simulation_engine.components.values():
             comp.selected = comp.id in selected_ids
-            orig_x, orig_y = comp.x, comp.y
-            comp.x, comp.y = int(orig_x * self.zoom_factor), int(orig_y * self.zoom_factor)
-            comp.draw(self.canvas)
-            comp.x, comp.y = orig_x, orig_y
+            self._draw_component_scaled(comp)
         for conn in self.simulation_engine.connections:
             self._draw_connection_scaled(conn)
         self._update_scroll_region()
@@ -144,6 +249,7 @@ class SchemeWorkspace:
                                              f"conn_{from_id}_arrow_{line_id}"))
 
     def on_canvas_click(self, event):
+        self.canvas.focus_set()
         canvas_x = self.canvas.canvasx(event.x)
         canvas_y = self.canvas.canvasy(event.y)
         world_x = canvas_x / self.zoom_factor
@@ -341,6 +447,8 @@ class SchemeWorkspace:
         self.drag_start_world = None
         self._drag_origin_world = None
         self._drag_start_positions = {}
+        if hasattr(self, '_history_record'):
+            self._history_record()
 
     def _full_redraw_connections_for_component(self, comp_id):
         self.canvas.delete(f"from_{comp_id}")
@@ -354,29 +462,25 @@ class SchemeWorkspace:
 
     def redraw_component(self, component):
         self.canvas.delete(f"comp_{component.id}")
-        orig_x, orig_y = component.x, component.y
-        component.x, component.y = int(orig_x * self.zoom_factor), int(orig_y * self.zoom_factor)
-        component.draw(self.canvas)
-        component.x, component.y = orig_x, orig_y
+        self._draw_component_scaled(component)
         self._full_redraw_connections_for_component(component.id)
 
     def add_component(self, component_class):
         cid = self.simulation_engine.next_component_id(component_class.__name__.removesuffix("Component").lower())
-        x = self.canvas.winfo_width() // 2 if self.canvas.winfo_width() > 0 else 200
-        y = self.canvas.winfo_height() // 2 if self.canvas.winfo_height() > 0 else 200
+        x = int(self.canvas.canvasx(self.canvas.winfo_width() / 2) / self.zoom_factor)
+        y = int(self.canvas.canvasy(self.canvas.winfo_height() / 2) / self.zoom_factor)
         if component_class.__name__ == 'FiberComponent':
             comp = component_class(cid, x, y, 10.0)
         else:
             comp = component_class(cid, x, y)
         self.simulation_engine.add_component(comp)
-        orig_x, orig_y = comp.x, comp.y
-        comp.x, comp.y = int(orig_x * self.zoom_factor), int(orig_y * self.zoom_factor)
-        comp.draw(self.canvas)
-        comp.x, comp.y = orig_x, orig_y
+        self._draw_component_scaled(comp)
         self.select_component(cid)
         self.update_component_list()
         self._update_scroll_region()
         self.status_message.config(text=f"Добавлен компонент: {comp.type}")
+        if hasattr(self, '_history_record'):
+            self._history_record()
 
     def delete_selected(self, event=None):
         selected_ids = list(self._get_selected_ids())
@@ -394,6 +498,8 @@ class SchemeWorkspace:
         self._clear_metrics_frame()
         self.no_metrics_label.pack(pady=50)
         self.update_component_list()
+        if hasattr(self, '_history_record'):
+            self._history_record()
         if len(selected_ids) == 1:
             self.status_message.config(text=f"Компонент {selected_ids[0]} удалён")
         else:
@@ -414,23 +520,26 @@ class SchemeWorkspace:
                 if k != 'length':
                     new_comp.update_parameter(k, v)
             self.simulation_engine.add_component(new_comp)
-            orig_x, orig_y = new_comp.x, new_comp.y
-            new_comp.x, new_comp.y = int(orig_x * self.zoom_factor), int(orig_y * self.zoom_factor)
-            new_comp.draw(self.canvas)
-            new_comp.x, new_comp.y = orig_x, orig_y
+            self._draw_component_scaled(new_comp)
             self.select_component(new_id)
             self._update_scroll_region()
             self.status_message.config(text=f"Компонент {orig.id} дублирован как {new_id}")
+            if hasattr(self, '_history_record'):
+                self._history_record()
 
     def rotate_component(self):
         if self.selected_component and self.selected_component in self.simulation_engine.components:
             self.simulation_engine.components[self.selected_component].rotate(90)
             self.redraw_component(self.simulation_engine.components[self.selected_component])
+            if hasattr(self, '_history_record'):
+                self._history_record()
 
     def mirror_component(self):
         if self.selected_component and self.selected_component in self.simulation_engine.components:
             self.simulation_engine.components[self.selected_component].mirror()
             self.redraw_component(self.simulation_engine.components[self.selected_component])
+            if hasattr(self, '_history_record'):
+                self._history_record()
 
     def center_scheme(self):
         """Центрирует схему по компонентам с учётом масштаба."""
@@ -448,8 +557,7 @@ class SchemeWorkspace:
         h = self.canvas.winfo_height()
         new_canvas_cx = world_cx * self.zoom_factor
         new_canvas_cy = world_cy * self.zoom_factor
-        self.canvas.xview_moveto((new_canvas_cx - w/2) / max(1, self.canvas.winfo_reqwidth()))
-        self.canvas.yview_moveto((new_canvas_cy - h/2) / max(1, self.canvas.winfo_reqheight()))
+        self._move_view_to(new_canvas_cx - w/2, new_canvas_cy - h/2)
 
     def toggle_grid(self):
         self.visualization_engine.grid_enabled = not self.visualization_engine.grid_enabled
@@ -495,7 +603,10 @@ class SchemeWorkspace:
                 bbox[2] = max(bbox[2], x2 + 20)
                 bbox[3] = max(bbox[3], y2 + 20)
         if bbox[2] > 0:
-            self.canvas.configure(scrollregion=tuple(bbox))
+            margin_x = max(100, self.canvas.winfo_width() / 2)
+            margin_y = max(100, self.canvas.winfo_height() / 2)
+            self.canvas.configure(scrollregion=(bbox[0] - margin_x, bbox[1] - margin_y,
+                                                bbox[2] + margin_x, bbox[3] + margin_y))
         else:
             self.canvas.configure(scrollregion=(0, 0, 1000 * self.zoom_factor, 800 * self.zoom_factor))
 

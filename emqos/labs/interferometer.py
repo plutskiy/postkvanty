@@ -146,28 +146,28 @@ class InterferometerLab:
     def _setup_lab2_scheme(self):
         self.simulation_engine.lab_step = None
         self.simulation_engine.time_step = 1e-9
-        laser = LaserComponent("laser1", 200, 200)
+        laser = LaserComponent("laser1", 100, 260)
         laser.update_parameter('power', 1e-3)
         laser.update_parameter('modulation', 'cw')
         self.simulation_engine.add_component(laser)
 
-        sp1 = BeamSplitterComponent("splitter1", 300, 200, False)
+        sp1 = BeamSplitterComponent("splitter1", 400, 260, False)
         self.simulation_engine.add_component(sp1)
 
-        pm1 = PhaseModulatorComponent("phase_mod1", 400, 150)
+        pm1 = PhaseModulatorComponent("phase_mod1", 700, 100)
         pm1.update_parameter('v_pi', 3.5)
         self.simulation_engine.add_component(pm1)
 
-        pm2 = PhaseModulatorComponent("phase_mod2", 400, 250)
+        pm2 = PhaseModulatorComponent("phase_mod2", 700, 420)
         self.simulation_engine.add_component(pm2)
 
-        sp2 = BeamSplitterComponent("splitter2", 500, 200, False)
+        sp2 = BeamSplitterComponent("splitter2", 1000, 260, False)
         sp2.update_parameter('combine_inputs', True)
         self.simulation_engine.add_component(sp2)
 
-        d1 = SPDComponent("detector1", 600, 150)
+        d1 = SPDComponent("detector1", 1300, 100)
         self.simulation_engine.add_component(d1)
-        d2 = SPDComponent("detector2", 600, 250)
+        d2 = SPDComponent("detector2", 1300, 420)
         self.simulation_engine.add_component(d2)
 
         self.simulation_engine.connect_components('laser1', 'output', 'splitter1', 'input')

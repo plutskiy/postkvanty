@@ -17,11 +17,13 @@ from emqos.ui.layout import ApplicationLayout
 from emqos.ui.project_files import ProjectFiles
 from emqos.ui.visualization import VisualizationEngine
 from emqos.ui.workspace import SchemeWorkspace
+from emqos.ui.scheme_history import SchemeHistory
 
 logger = logging.getLogger(__name__)
 
 
 class MainApplication(
+    SchemeHistory,
     ApplicationLayout,
     ComponentInspector,
     SchemeWorkspace,
@@ -86,6 +88,7 @@ class MainApplication(
         self.create_main_panels()
         self.create_status_bar()
         self.initialize_engines()
+        self._history_begin()
         self.setup_bindings()
         self.start_periodic_updates()
         self.show_student_overlay()
@@ -97,7 +100,7 @@ class MainApplication(
         self.lab_manager.on_lab_started = lambda n, lab: self.status_message.config(
             text=f"ЛР{n} начата: {lab['title']}"
         )
-        self.lab_manager.on_show_plot = self._show_plot
+        self.lab_manager.on_show_plot = self._show_lab_plot
         self.lab_manager.on_show_certificate = self.show_certificate_inline
         self.simulation_engine.add_event_listener(self.on_simulation_event)
         self.visualization_engine.start_animation()
@@ -193,6 +196,7 @@ class MainApplication(
                     self.update_system_metrics()
                     self.update_simulation_info(data)
                 elif event_type in ('simulation_completed', 'simulation_stopped'):
+                    self.dirty_metrics = True
                     self.status_indicator.config(fg="#34D399" if event_type == 'simulation_completed' else "#F87171")
                     self.progress_bar.stop()
                     self.update_simulation_time()
@@ -306,6 +310,7 @@ class MainApplication(
     def on_closing(self):
         logger.info("Закрытие приложения")
         self._closing = True
+        self._remove_trackpad_zoom()
         for after_id in self._after_ids:
             try:
                 self.root.after_cancel(after_id)

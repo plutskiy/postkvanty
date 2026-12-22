@@ -5,6 +5,7 @@ import logging
 import math
 import os
 import tempfile
+from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
 
@@ -46,6 +47,10 @@ def load_project(path: str | Path) -> SimulationEngine:
 def _load_project(path: str | Path) -> SimulationEngine:
     with open(path, encoding="utf-8") as file:
         data = json.load(file)
+    return scheme_from_data(data)
+
+
+def scheme_from_data(data) -> SimulationEngine:
     if not isinstance(data, dict) or not isinstance(data.get("components"), list) or not isinstance(data.get("connections"), list):
         raise ValueError("Project must contain components and connections arrays")
     engine = SimulationEngine()
@@ -75,6 +80,12 @@ def _load_project(path: str | Path) -> SimulationEngine:
                 raise ValueError("Invalid polarizing setting")
             kwargs["polarizing"] = polarizing
         comp = ctype(cdata["id"], cdata["x"], cdata["y"], **kwargs)
+        label = cdata.get("label", comp.id)
+        rotation = cdata.get("rotation", 0)
+        mirrored = cdata.get("mirrored", False)
+        if not isinstance(label, str) or not _number(rotation) or not isinstance(mirrored, bool):
+            raise ValueError("Invalid component appearance")
+        comp.label, comp.rotation, comp.mirrored = label, rotation, mirrored
         for name, value in parameters.items():
             default = comp.parameters.get(name)
             if _number(default) and not _number(value):
@@ -103,16 +114,8 @@ def save_project(path: str | Path, engine: SimulationEngine) -> None:
 
 def _save_project(path: str | Path, engine: SimulationEngine) -> None:
     path = Path(path)
-    data = {
-        "components": [
-            {"id": cid, "type": type(comp).__name__, "x": comp.x, "y": comp.y,
-             "parameters": comp.parameters,
-             **({"polarizing": comp.polarizing} if isinstance(comp, BeamSplitterComponent) else {})}
-            for cid, comp in engine.components.items()
-        ],
-        "connections": engine.connections,
-        "metadata": {"version": "4.0", "save_time": datetime.now().isoformat()},
-    }
+    data = scheme_to_data(engine)
+    data["metadata"] = {"version": "4.0", "save_time": datetime.now().isoformat()}
     temporary = None
     try:
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False, dir=path.parent) as file:
@@ -122,3 +125,17 @@ def _save_project(path: str | Path, engine: SimulationEngine) -> None:
     finally:
         if temporary and os.path.exists(temporary):
             os.unlink(temporary)
+
+
+def scheme_to_data(engine: SimulationEngine):
+    """Independent snapshot of editable scheme configuration, without simulation data."""
+    return deepcopy({
+        "components": [
+            {"id": cid, "type": type(comp).__name__, "x": comp.x, "y": comp.y,
+             "parameters": comp.parameters, "label": comp.label,
+             "rotation": comp.rotation, "mirrored": comp.mirrored,
+             **({"polarizing": comp.polarizing} if isinstance(comp, BeamSplitterComponent) else {})}
+            for cid, comp in engine.components.items()
+        ],
+        "connections": engine.connections,
+    })

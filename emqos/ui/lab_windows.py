@@ -112,7 +112,14 @@ class LabWindows:
             label.config(text="Студент не указан", fg="#7D869B")
 
     def _launch_lab_work(self, lab_number):
+        self._history_record()
         self.lab_manager.start_lab_work(lab_number, self.student_name, self.student_group)
+        self.dirty_metrics = True
+        self._history_select()
+        self.selected_component = None
+        self.selected_components = set()
+        self._clear_props_frame()
+        self.no_selection_label.pack(pady=50)
         if hasattr(self, 'sim_duration_var') and lab_number in (2, 3):
             self.sim_duration_var.set('0.00001' if lab_number == 2 else '0.0025')
         self.redraw_all()
@@ -212,9 +219,9 @@ class LabWindows:
             instr.config(state=tk.DISABLED)
             instr.pack(fill=tk.X, padx=10, pady=(0, 10))
             if step['id'] - 1 not in progress.get('completed_steps', []):
-                tk.Button(step_frame, text="Проверить выполнение",
-                          command=lambda s=step['id'] - 1: self.check_lab_step(s),
-                          bg="#5B8CFF", fg="#FFFFFF", bd=0, padx=10, pady=5).pack(pady=(0, 10))
+                ModernButton(step_frame, text="Проверить выполнение",
+                             command=lambda s=step['id'] - 1: self.check_lab_step(s),
+                             bg="#1C212C", width=190, anchor="center").pack(pady=(0, 10))
         content.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
         return frame
 
@@ -235,8 +242,8 @@ class LabWindows:
             info.pack(fill=tk.X, padx=15, pady=15)
             tk.Label(info, text=f"ЛР{lab_number}", bg="#1C212C", fg="#5B8CFF", font=("Segoe UI", 14, "bold")).pack(side=tk.LEFT)
             tk.Label(info, text=lab['title'], bg="#1C212C", fg="#FFFFFF", font=("Segoe UI", 12)).pack(side=tk.LEFT, padx=(10, 20))
-            tk.Button(info, text="Загрузить", command=lambda ln=lab_number: self.load_lab_work(ln),
-                      bg="#34D399", fg="#FFFFFF", bd=0, padx=15, pady=5).pack(side=tk.RIGHT)
+            ModernButton(info, text="Загрузить", command=lambda ln=lab_number: self.load_lab_work(ln),
+                         bg="#1C212C", width=115, anchor="center", fg="#34D399").pack(side=tk.RIGHT)
             desc = tk.Frame(lab_frame, bg="#1C212C")
             desc.pack(fill=tk.X, padx=15, pady=(0, 15))
             objectives_text = "\n".join([f"• {obj}" for obj in lab['objectives'][:2]])

@@ -149,11 +149,11 @@ class DetectorLab:
         laser.update_parameter('modulation', 'cw')
         self.simulation_engine.add_component(laser)
 
-        att = AttenuatorComponent("attenuator1", 350, 200)
+        att = AttenuatorComponent("attenuator1", 500, 200)
         att.update_parameter('attenuation', 10.0)
         self.simulation_engine.add_component(att)
 
-        spd = SPDComponent("spd1", 500, 200)
+        spd = SPDComponent("spd1", 800, 200)
         spd.update_parameter('quantum_efficiency', 0.1)
         spd.update_parameter('dark_count_rate', 1000)
         self.simulation_engine.add_component(spd)

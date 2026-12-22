@@ -15,6 +15,7 @@ from emqos.labs.interferometer import InterferometerLab
 from emqos.labs.reflectometry import ReflectometryLab
 from emqos.labs.reports import LabReports
 from emqos.labs.views import LabViews
+from emqos.project import scheme_from_data, scheme_to_data
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +34,7 @@ class LabWorkManager(DetectorLab, InterferometerLab, ReflectometryLab, BB84Lab, 
         }
 
         self.current_lab_work = None
+        self._lab_schemes = {}
         self.progress = {}
         self.achievements = set()
         self.student_name = ""
@@ -127,12 +129,14 @@ class LabWorkManager(DetectorLab, InterferometerLab, ReflectometryLab, BB84Lab, 
         # Stop the previous run while its old lab state is still current.
         self._detach_data_collection()
         self.simulation_engine.reset_simulation()
+        if self.current_lab_work is not None:
+            self._lab_schemes[self.current_lab_work] = scheme_to_data(self.simulation_engine)
         self.current_lab_work = lab_number
         self.student_name = student_name
         self.student_group = student_group
         lab = self.lab_works[lab_number]
 
-        self.progress[lab_number] = {
+        self.progress.setdefault(lab_number, {
             'current_step': 0,
             'completed_steps': [],
             'start_time': time.time(),
@@ -141,17 +145,21 @@ class LabWorkManager(DetectorLab, InterferometerLab, ReflectometryLab, BB84Lab, 
             'errors': [],
             'data_points': defaultdict(list),
             'plots_created': False
-        }
+        })
 
         # Сброс предыдущей схемы и загрузка шаблона
-        self._load_lab_scheme_template(lab_number)
+        if lab_number in self._lab_schemes:
+            self.simulation_engine.replace_scheme_from(scheme_from_data(self._lab_schemes[lab_number]))
+        else:
+            self._load_lab_scheme_template(lab_number)
 
-        self.lab_data[lab_number] = {
-            'raw_data': defaultdict(list),
-            'processed_data': {},
-            'analysis_results': {},
-            'summary': ''
-        }
+        if lab_number not in self.lab_data:
+            self.lab_data[lab_number] = {
+                'raw_data': defaultdict(list),
+                'processed_data': {},
+                'analysis_results': {},
+                'summary': ''
+            }
 
         self._start_data_collection(lab_number)
         self._show_lab_instructions(lab)
@@ -487,6 +495,7 @@ class LabWorkManager(DetectorLab, InterferometerLab, ReflectometryLab, BB84Lab, 
                 self._detach_data_collection()
             self.progress.pop(lab_number, None)
             self.lab_data.pop(lab_number, None)
+            self._lab_schemes.pop(lab_number, None)
             if self.current_lab_work == lab_number:
                 self.current_lab_work = None
             if notify:
@@ -495,6 +504,7 @@ class LabWorkManager(DetectorLab, InterferometerLab, ReflectometryLab, BB84Lab, 
             self._detach_data_collection()
             self.progress.clear()
             self.lab_data.clear()
+            self._lab_schemes.clear()
             self.current_lab_work = None
             self.student_name = ""
             self.student_group = ""

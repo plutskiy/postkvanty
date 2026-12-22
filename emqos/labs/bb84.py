@@ -147,32 +147,32 @@ class BB84Lab:
 
     def _setup_lab4_scheme(self):
         # Алиса
-        la = LaserComponent("laser_alice", 200, 200)
+        la = LaserComponent("laser_alice", 100, 260)
         la.update_parameter('modulation', 'pulsed')
         la.update_parameter('pulse_frequency', 1e6)
         self.simulation_engine.add_component(la)
 
-        at = AttenuatorComponent("attenuator_alice", 300, 200)
+        at = AttenuatorComponent("attenuator_alice", 400, 260)
         at.update_parameter('attenuation', 79.0)
         self.simulation_engine.add_component(at)
 
-        pma = PhaseModulatorComponent("phase_mod_alice", 400, 200)
+        pma = PhaseModulatorComponent("phase_mod_alice", 700, 260)
         self.simulation_engine.add_component(pma)
 
         # Канал
-        fib = FiberComponent("fiber_channel", 500, 200, 10.0)
+        fib = FiberComponent("fiber_channel", 1000, 260, 10.0)
         self.simulation_engine.add_component(fib)
 
         # Боб
-        pmb = PhaseModulatorComponent("phase_mod_bob", 600, 200)
+        pmb = PhaseModulatorComponent("phase_mod_bob", 1300, 260)
         self.simulation_engine.add_component(pmb)
 
-        spb = BeamSplitterComponent("splitter_bob", 700, 200, False)
+        spb = BeamSplitterComponent("splitter_bob", 1600, 260, False)
         self.simulation_engine.add_component(spb)
 
-        d1 = SPDComponent("spd1_bob", 800, 150)
+        d1 = SPDComponent("spd1_bob", 1900, 100)
         self.simulation_engine.add_component(d1)
-        d2 = SPDComponent("spd2_bob", 800, 250)
+        d2 = SPDComponent("spd2_bob", 1900, 420)
         self.simulation_engine.add_component(d2)
 
         self.simulation_engine.connect_components('laser_alice', 'output', 'attenuator_alice', 'input')

@@ -16,12 +16,13 @@ _FONT_DIRS = (
     os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"),
     "/usr/share/fonts/truetype/dejavu",
     "/System/Library/Fonts",
+    "/System/Library/Fonts/Supplemental",
 )
 
 
 def _find_font_path(bold: bool = False) -> Optional[str]:
-    candidates = ("seguisb.ttf", "segoeuib.ttf", "DejaVuSans-Bold.ttf") if bold else (
-        "segoeui.ttf", "DejaVuSans.ttf", "arial.ttf"
+    candidates = ("seguisb.ttf", "segoeuib.ttf", "DejaVuSans-Bold.ttf", "Arial Bold.ttf") if bold else (
+        "segoeui.ttf", "DejaVuSans.ttf", "arial.ttf", "Arial.ttf"
     )
     for directory in _FONT_DIRS:
         for name in candidates:
@@ -39,7 +40,7 @@ def _load_font(px_size: int, bold: bool = False):
             return ImageFont.truetype(path, px_size)
         except OSError:
             pass
-    return ImageFont.load_default()
+    return ImageFont.load_default(size=px_size)
 
 
 def _hex_to_rgba(color: str, alpha: int = 255):

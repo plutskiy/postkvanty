@@ -28,10 +28,13 @@ class AnalysisWindows:
             ("Детальный анализ", "#A78BFA", self.show_data_analysis),
         ]
         for text, dot_color, command in analysis_buttons:
-            ModernButton(
+            button = ModernButton(
                 frame, text=text, accent_dot=dot_color, command=command,
-                width=260, height=34, radius=7,
-            ).pack(pady=3, padx=12)
+                width=260, height=36, radius=7, font_size=11,
+                hover_border="#5B8CFF",
+            )
+            button.pack(fill=tk.X, pady=3, padx=12)
+            button.bind('<Configure>', lambda event, b=button: b._rebuild(event.width), add='+')
         ttk.Separator(frame, orient=tk.HORIZONTAL).pack(fill=tk.X, pady=10)
         ttk.Label(frame, text="Быстрый анализ:", font=("Segoe UI", 9, "bold")).pack(anchor='w', padx=10, pady=5)
         comp_frame = tk.Frame(frame, bg="#0F1218")
@@ -44,18 +47,22 @@ class AnalysisWindows:
         for text, value in [("Мощность", "power"), ("Спектр", "spectrum"), ("Время", "temporal"),
                             ("Ошибки", "errors")]:
             ttk.Radiobutton(frame, text=text, variable=analysis_type, value=value).pack(anchor='w', padx=20)
-        ModernButton(
+        run_button = ModernButton(
             frame, text="Выполнить анализ",
             command=lambda: self.quick_analysis(self.analysis_combo.get(), analysis_type.get()),
-            width=220, height=36, radius=7, anchor="center", bold=True,
+            width=220, height=38, radius=7, anchor="center", bold=True, font_size=11,
             fill="#4F7DF0", hover_fill="#5B8CFF", press_fill="#3E6AD8",
             border="#5B8CFF", hover_border="#7AA2FF", fg="#FFFFFF",
-        ).pack(pady=18)
+        )
+        run_button.pack(fill=tk.X, padx=12, pady=18)
+        run_button.bind('<Configure>', lambda event: run_button._rebuild(event.width), add='+')
         frame.pack(fill=tk.BOTH, expand=True)
 
     def _show_plot(self, fig, title, save_callback=None):
         """Отображает matplotlib фигуру внутри главного окна."""
-        body, _close = self.open_inline_modal(title, fill=True)
+        width = max(300, min(900, self.root.winfo_width() - 40))
+        height = max(250, min(650, self.root.winfo_height() - 40))
+        body, _close = self.open_inline_modal(title, max_width=width, max_height=height)
         if save_callback:
             bar = tk.Frame(body, bg="#0F1218")
             bar.pack(side=tk.BOTTOM, fill=tk.X, padx=10, pady=6)
@@ -64,10 +71,10 @@ class AnalysisWindows:
                          fill="#4F7DF0", hover_fill="#5B8CFF", press_fill="#3E6AD8",
                          border="#5B8CFF", hover_border="#7AA2FF", fg="#FFFFFF").pack(side=tk.RIGHT)
         canvas = FigureCanvasTkAgg(fig, body)
-        canvas.draw()
-        canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
         toolbar = NavigationToolbar2Tk(canvas, body)
         toolbar.update()
+        canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
+        canvas.draw()
 
     def update_component_list(self):
         comps = list(self.simulation_engine.components.keys())
@@ -194,7 +201,9 @@ class AnalysisWindows:
 
     def show_component_metrics(self):
         if self.selected_component:
-            messagebox.showinfo("Метрики", "Метрики отображаются на вкладке 'Метрики'")
+            self.dirty_metrics = True
+            self.update_metrics_display()
+            self.right_notebook.select(2)
         else:
             messagebox.showinfo("Метрики", "Сначала выберите компонент")
 

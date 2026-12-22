@@ -4,6 +4,8 @@ import tkinter as tk
 import logging
 from tkinter import ttk
 
+from emqos.ui.widgets import ModernButton
+
 logger = logging.getLogger(__name__)
 
 
@@ -37,6 +39,9 @@ class ComponentInspector:
     def create_metrics_tab(self, parent):
         self.metrics_container = tk.Frame(parent, bg="#0F1218")
         self.metrics_container.pack(fill=tk.BOTH, expand=True)
+        self.lab_plots_frame = tk.Frame(self.metrics_container, bg="#0F1218")
+        self.lab_plots_frame.pack(side=tk.TOP, fill=tk.X, padx=10, pady=(8, 0))
+        self._lab_plots_signature = None
         scrollbar = ttk.Scrollbar(self.metrics_container)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
         self.metrics_canvas = tk.Canvas(self.metrics_container, bg="#0F1218", highlightthickness=0,
@@ -76,8 +81,8 @@ class ComponentInspector:
         mem_frame.pack(fill=tk.X, padx=10, pady=10)
         self.memory_label = ttk.Label(mem_frame, text="Память: загрузка...")
         self.memory_label.pack()
-        tk.Button(mem_frame, text="Очистить кэш", command=self.clear_cache, bg="#F87171", fg="#FFFFFF", bd=0,
-                  padx=15, pady=5).pack(pady=5)
+        ModernButton(mem_frame, text="Очистить кэш", command=self.clear_cache,
+                     width=150, anchor="center", fg="#FCA5A5").pack(pady=5)
         ttk.Separator(frame, orient=tk.HORIZONTAL).pack(fill=tk.X, padx=10, pady=10)
         info_frame = ttk.LabelFrame(frame, text="Информация о симуляции", padding=10)
         info_frame.pack(fill=tk.X, padx=10, pady=10)
@@ -108,6 +113,7 @@ class ComponentInspector:
             comp.selected = True
             self.redraw_component(comp)
             self.update_properties_panel(comp)
+            self.dirty_metrics = True
             self.status_message.config(text=f"Выбран: {comp.type} ({comp.id})")
             self.update_readouts()
         else:
@@ -222,17 +228,21 @@ class ComponentInspector:
         ]
         for idx, (text, cmd, color) in enumerate(actions):
             r, c = divmod(idx, 2)
-            tk.Button(
-                btn_frame, text=text, command=cmd, bg=color, fg="#FFFFFF",
-                activebackground=color, activeforeground="#FFFFFF",
-                bd=0, pady=6, cursor="hand2", font=("Segoe UI Semibold", 9),
-            ).grid(row=r, column=c, sticky='ew', padx=3, pady=3)
+            button = ModernButton(
+                btn_frame, text=text, command=cmd, width=140, height=32,
+                fg=color, hover_fg="#FFFFFF", hover_border=color,
+                bold=True, anchor="center",
+            )
+            button.grid(row=r, column=c, sticky='ew', padx=3, pady=3)
+            button.bind('<Configure>', lambda event, b=button: b._rebuild(event.width), add='+')
 
         self.props_frame.update_idletasks()
         self.props_canvas.configure(scrollregion=self.props_canvas.bbox("all"))
 
     def on_param_changed(self, component, param_name, value):
         component.update_parameter(param_name, value)
+        if hasattr(self, '_history_record'):
+            self._history_record()
         self.update_properties_panel(component)
 
     def create_property_widget(self, parent, label, units, row, col, widget_type="entry", var=None, callback=None, readonly=False):
@@ -371,6 +381,8 @@ class ComponentInspector:
     def update_component_label(self, component, label):
         component.label = label
         self.redraw_component(component)
+        if hasattr(self, '_history_record'):
+            self._history_record()
 
     def _clear_metrics_frame(self):
         for w in self.metrics_frame.winfo_children():
@@ -380,6 +392,7 @@ class ComponentInspector:
             self.no_metrics_label.pack_forget()
 
     def update_metrics_display(self):
+        self._refresh_lab_plots()
         if not self.selected_component or self.selected_component not in self.simulation_engine.components:
             self._clear_metrics_frame()
             self.no_metrics_label.pack(pady=50)
@@ -387,8 +400,10 @@ class ComponentInspector:
             self.metric_labels.clear()
             return
         comp = self.simulation_engine.components[self.selected_component]
-        if self.current_metrics_comp == comp.id and self.metric_labels:
-            for metric_name, values in comp.get_performance_metrics().items():
+        metrics = comp.get_performance_metrics()
+        active_names = {name for name, values in metrics.items() if values}
+        if self.current_metrics_comp == comp.id and active_names == set(self.metric_labels) and self.metric_labels:
+            for metric_name, values in metrics.items():
                 if values and metric_name in self.metric_labels:
                     last_val = values[-1]
                     formatted = self.format_metric_value(metric_name, last_val)
@@ -401,8 +416,7 @@ class ComponentInspector:
         title_frame.pack(fill=tk.X, pady=(0, 10))
         tk.Label(title_frame, text=f"Метрики: {comp.type}", bg="#1C212C", fg="#FFFFFF",
                  font=("Segoe UI", 12, "bold")).pack(pady=10)
-        metrics = comp.get_performance_metrics()
-        if not metrics:
+        if not active_names:
             tk.Label(self.metrics_frame, text="Нет данных метрик", bg="#0F1218", fg="#7D869B").pack(pady=50)
             return
         main_frame = tk.Frame(self.metrics_frame, bg="#0F1218")
@@ -423,6 +437,39 @@ class ComponentInspector:
                 tk.Label(mf, text=units, bg="#0F1218", fg="#7D869B", font=("Segoe UI", 8)).pack(side=tk.LEFT)
             self.metric_labels[metric_name] = {'value': val_label}
             row += 1
+
+    def _show_lab_plot(self, fig, title, save_callback=None):
+        self.dirty_metrics = True
+        self._refresh_lab_plots()
+        self._show_plot(fig, title, save_callback)
+
+    def _refresh_lab_plots(self):
+        manager = getattr(self, 'lab_manager', None)
+        if manager is None or not hasattr(self, 'lab_plots_frame'):
+            return
+        lab = manager.current_lab_work
+        plots = manager.lab_data.get(lab, {}).get('plots', {})
+        signature = (lab, tuple((key, id(fig)) for key, fig in plots.items()))
+        if signature == self._lab_plots_signature:
+            return
+        self._lab_plots_signature = signature
+        for widget in self.lab_plots_frame.winfo_children():
+            widget.destroy()
+        if not plots:
+            return
+        tk.Label(self.lab_plots_frame, text=f"Графики ЛР{lab}", bg="#0F1218",
+                 fg="#C9D1E0", font=("Segoe UI", 10, "bold"), anchor='w').pack(fill=tk.X, pady=(0, 4))
+        for key, fig in plots.items():
+            title = fig.axes[0].get_title() if fig.axes else key
+            title = title or key
+            button = ModernButton(
+                self.lab_plots_frame, text=title, width=260, height=36,
+                font_size=11, fg="#D4DCE8", hover_border="#5B8CFF",
+                command=lambda f=fig, t=title: self._show_plot(
+                    f, t, lambda: manager._save_plot(f, t)),
+            )
+            button.pack(fill=tk.X, pady=(2, 8))
+            button.bind('<Configure>', lambda event, b=button: b._rebuild(event.width), add='+')
 
     def format_metric_value(self, metric_name, value):
         try:

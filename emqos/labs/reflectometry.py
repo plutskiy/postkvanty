@@ -150,7 +150,7 @@ class ReflectometryLab:
     def _setup_lab3_scheme(self):
         self.simulation_engine.lab_step = None
         self.simulation_engine.time_step = 1e-6
-        laser = LaserComponent("laser1", 200, 200)
+        laser = LaserComponent("laser1", 100, 200)
         laser.update_parameter('modulation', 'pulsed')
         # 10 км требуют периода больше времени двойного прохода (~100 мкс).
         laser.update_parameter('pulse_frequency', 1e3)
@@ -158,24 +158,24 @@ class ReflectometryLab:
         laser.update_parameter('pulse_width', 10e-9)
         self.simulation_engine.add_component(laser)
 
-        circ = CirculatorComponent("circulator1", 300, 200)
+        circ = CirculatorComponent("circulator1", 400, 200)
         self.simulation_engine.add_component(circ)
 
-        fiber = FiberComponent("fiber1", 400, 200, 10.0)
+        fiber = FiberComponent("fiber1", 700, 200, 10.0)
         fiber.update_parameter('backscatter_enabled', True)
         self.simulation_engine.add_component(fiber)
 
         # Событие: соединение с потерями
-        connector = AttenuatorComponent("connector_loss", 470, 200)
+        connector = AttenuatorComponent("connector_loss", 1000, 200)
         connector.update_parameter('attenuation', 0.5)
         self.simulation_engine.add_component(connector)
 
         # Отражение от торца
-        refl = BeamSplitterComponent("reflection", 540, 200, False)
+        refl = BeamSplitterComponent("reflection", 1300, 200, False)
         refl.update_parameter('splitting_ratio', 0.01)
         self.simulation_engine.add_component(refl)
 
-        det = SPDComponent("detector1", 300, 320)
+        det = SPDComponent("detector1", 400, 440)
         self.simulation_engine.add_component(det)
 
         self.simulation_engine.connect_components('laser1', 'output', 'circulator1', 'port1')
