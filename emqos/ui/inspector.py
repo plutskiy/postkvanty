@@ -20,12 +20,19 @@ class ComponentInspector:
         self.props_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar.config(command=self.props_canvas.yview)
         self.props_frame = tk.Frame(self.props_canvas, bg="#0F1218")
-        self.props_canvas.create_window((0, 0), window=self.props_frame, anchor="nw")
+        self._props_window_id = self.props_canvas.create_window(
+            (0, 0), window=self.props_frame, anchor="nw"
+        )
         self.no_selection_label = tk.Label(self.props_frame, text="Выберите компонент для просмотра свойств",
-                                           bg="#0F1218", fg="#7D869B", font=("Segoe UI", 10, "italic"))
-        self.no_selection_label.pack(pady=50)
+                                           bg="#0F1218", fg="#7D869B", font=("Segoe UI", 10, "italic"),
+                                           wraplength=300, justify=tk.CENTER)
+        self.no_selection_label.pack(pady=50, padx=16)
         self.props_frame.bind("<Configure>",
                               lambda e: self.props_canvas.configure(scrollregion=self.props_canvas.bbox("all")))
+        self.props_canvas.bind(
+            "<Configure>",
+            lambda e: self.props_canvas.itemconfigure(self._props_window_id, width=e.width),
+        )
 
     def create_metrics_tab(self, parent):
         self.metrics_container = tk.Frame(parent, bg="#0F1218")
@@ -37,12 +44,19 @@ class ComponentInspector:
         self.metrics_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar.config(command=self.metrics_canvas.yview)
         self.metrics_frame = tk.Frame(self.metrics_canvas, bg="#0F1218")
-        self.metrics_canvas.create_window((0, 0), window=self.metrics_frame, anchor="nw")
+        self._metrics_window_id = self.metrics_canvas.create_window(
+            (0, 0), window=self.metrics_frame, anchor="nw"
+        )
         self.no_metrics_label = tk.Label(self.metrics_frame, text="Запустите симуляцию для сбора метрик",
-                                         bg="#0F1218", fg="#7D869B", font=("Segoe UI", 10, "italic"))
-        self.no_metrics_label.pack(pady=50)
+                                         bg="#0F1218", fg="#7D869B", font=("Segoe UI", 10, "italic"),
+                                         wraplength=300, justify=tk.CENTER)
+        self.no_metrics_label.pack(pady=50, padx=16)
         self.metrics_frame.bind("<Configure>",
                                 lambda e: self.metrics_canvas.configure(scrollregion=self.metrics_canvas.bbox("all")))
+        self.metrics_canvas.bind(
+            "<Configure>",
+            lambda e: self.metrics_canvas.itemconfigure(self._metrics_window_id, width=e.width),
+        )
 
     def create_system_tab(self, parent):
         frame = tk.Frame(parent, bg="#0F1218")
@@ -108,52 +122,81 @@ class ComponentInspector:
         if self.no_selection_label.winfo_exists():
             self.no_selection_label.pack_forget()
 
+    def _make_entry(self, parent, textvariable=None, readonly=False, width=14):
+        return tk.Entry(
+            parent,
+            textvariable=textvariable,
+            state='readonly' if readonly else 'normal',
+            bg="#1C212C",
+            fg="#E2E8F0",
+            readonlybackground="#161B24",
+            disabledbackground="#161B24",
+            disabledforeground="#8B95A8",
+            insertbackground="#F1F5F9",
+            relief=tk.FLAT,
+            highlightthickness=1,
+            highlightbackground="#2A3140",
+            highlightcolor="#5B8CFF",
+            font=("Segoe UI", 9),
+            width=width,
+        )
+
     def update_properties_panel(self, component):
         self._clear_props_frame()
         title_frame = tk.Frame(self.props_frame, bg="#1C212C")
         title_frame.pack(fill=tk.X, pady=(0, 10))
-        tk.Label(title_frame, text=f"{component.type} - {component.id}", bg="#1C212C", fg="#FFFFFF",
-                font=("Segoe UI", 12, "bold")).pack(pady=10)
+        tk.Label(title_frame, text=f"{component.type} — {component.id}", bg="#1C212C", fg="#FFFFFF",
+                 font=("Segoe UI", 11, "bold"), anchor='w', padx=12).pack(fill=tk.X, pady=10)
 
-        main_frame = tk.Frame(self.props_frame, bg="#0F1218")
-        main_frame.pack(fill=tk.X, padx=10)
-        row = 0
+        # Компактный блок основных свойств (позиция, ID, метка)
+        meta_frame = tk.Frame(self.props_frame, bg="#0F1218")
+        meta_frame.pack(fill=tk.X, padx=12)
+        meta_frame.columnconfigure(1, weight=1)
+        meta_frame.columnconfigure(3, weight=1)
 
-        # Позиция X
+        tk.Label(meta_frame, text="Позиция X", bg="#0F1218", fg="#94A3B8",
+                 font=("Segoe UI", 9), anchor='w').grid(row=0, column=0, sticky='w', padx=(0, 6), pady=4)
         pos_x_var = tk.StringVar(value=f"{component.x:.0f}")
-        self.create_property_widget(main_frame, "Позиция X", "", row, 0, widget_type="entry", var=pos_x_var, readonly=True)
-        row += 1
+        self._make_entry(meta_frame, textvariable=pos_x_var, readonly=True, width=7).grid(
+            row=0, column=1, sticky='ew', padx=(0, 12), pady=4)
 
-        # Позиция Y
+        tk.Label(meta_frame, text="Y", bg="#0F1218", fg="#94A3B8",
+                 font=("Segoe UI", 9), anchor='w').grid(row=0, column=2, sticky='w', padx=(0, 6), pady=4)
         pos_y_var = tk.StringVar(value=f"{component.y:.0f}")
-        self.create_property_widget(main_frame, "Позиция Y", "", row, 1, widget_type="entry", var=pos_y_var, readonly=True)
-        row += 1
+        self._make_entry(meta_frame, textvariable=pos_y_var, readonly=True, width=7).grid(
+            row=0, column=3, sticky='ew', pady=4)
 
-        # ID
+        tk.Label(meta_frame, text="ID", bg="#0F1218", fg="#94A3B8",
+                 font=("Segoe UI", 9), anchor='w').grid(row=1, column=0, sticky='w', padx=(0, 6), pady=4)
         id_var = tk.StringVar(value=component.id)
-        self.create_property_widget(main_frame, "ID", "", row, 0, widget_type="entry", var=id_var, readonly=True)
-        row += 1
+        self._make_entry(meta_frame, textvariable=id_var, readonly=True).grid(
+            row=1, column=1, columnspan=3, sticky='ew', pady=4)
 
-        # Метка
+        tk.Label(meta_frame, text="Метка", bg="#0F1218", fg="#94A3B8",
+                 font=("Segoe UI", 9), anchor='w').grid(row=2, column=0, sticky='w', padx=(0, 6), pady=4)
         label_var = tk.StringVar(value=component.label)
         label_var.trace_add('write', lambda *a, c=component, v=label_var: self.update_component_label(c, v.get()))
-        self.create_property_widget(main_frame, "Метка", "", row, 1, widget_type="entry", var=label_var)
-        row += 1
+        self._make_entry(meta_frame, textvariable=label_var).grid(
+            row=2, column=1, columnspan=3, sticky='ew', pady=4)
 
-        ttk.Separator(main_frame, orient=tk.HORIZONTAL).grid(row=row, column=0, columnspan=2, sticky='ew', pady=10)
-        row += 1
+        ttk.Separator(self.props_frame, orient=tk.HORIZONTAL).pack(fill=tk.X, padx=12, pady=10)
 
-        # Параметры
+        # Параметры в ровной сетке: подпись | поле | единицы
+        main_frame = tk.Frame(self.props_frame, bg="#0F1218")
+        main_frame.pack(fill=tk.X, padx=12)
+        main_frame.columnconfigure(0, weight=0, minsize=148)
+        main_frame.columnconfigure(1, weight=1)
+        main_frame.columnconfigure(2, weight=0, minsize=34)
+
+        row = 0
         for param_name, param_value in component.parameters.items():
-            if row >= 20:
-                break
             if isinstance(param_value, bool):
                 var = tk.BooleanVar(value=param_value)
                 self.create_property_widget(main_frame, param_name, "", row, 0, widget_type="checkbox", var=var,
                                             callback=lambda v, p=param_name, c=component: self.on_param_changed(c, p, v))
                 row += 1
             elif isinstance(param_value, (int, float)):
-                 # Отображаемое значение: нм для длины волны, мВт для мощности, иначе как есть
+                # Отображаемое значение: нм для длины волны, мВт для мощности, иначе как есть
                 display_val = param_value
                 param_low = param_name.lower()
                 if 'wavelength' in param_low or 'длина волны' in param_low:
@@ -161,20 +204,31 @@ class ComponentInspector:
                 elif 'power' in param_low or 'мощность' in param_low:
                     display_val = param_value * 1e3       # Вт -> мВт
                 var = tk.StringVar(value=f"{display_val:.6g}")
-                units = self.get_parameter_units(param_name)  # получаем единицы
+                units = self.get_parameter_units(param_name)
                 self.create_property_widget(main_frame, param_name, units, row, 0, widget_type="numeric", var=var,
                                             callback=lambda v, p=param_name, c=component: self.on_param_changed(c, p, v))
                 row += 1
 
-        # Кнопки действий
+        # Кнопки действий (сетка 2×2, чтобы ничего не обрезалось)
         btn_frame = tk.Frame(self.props_frame, bg="#0F1218")
-        btn_frame.pack(fill=tk.X, pady=20)
-        for text, cmd, color in [("Удалить", self.delete_selected, "#F87171"),
-                                ("Дублировать", self.duplicate_component, "#5B8CFF"),
-                                ("Повернуть", self.rotate_component, "#34D399"),
-                                ("Отобразить", self.mirror_component, "#FB923C")]:
-            tk.Button(btn_frame, text=text, command=cmd, bg=color, fg="#FFFFFF", bd=0, padx=15, pady=5).pack(side=tk.LEFT, padx=5)
+        btn_frame.pack(fill=tk.X, padx=12, pady=(16, 16))
+        btn_frame.columnconfigure(0, weight=1, uniform='prop_btn')
+        btn_frame.columnconfigure(1, weight=1, uniform='prop_btn')
+        actions = [
+            ("Удалить", self.delete_selected, "#F87171"),
+            ("Дублировать", self.duplicate_component, "#5B8CFF"),
+            ("Повернуть", self.rotate_component, "#34D399"),
+            ("Отобразить", self.mirror_component, "#FB923C"),
+        ]
+        for idx, (text, cmd, color) in enumerate(actions):
+            r, c = divmod(idx, 2)
+            tk.Button(
+                btn_frame, text=text, command=cmd, bg=color, fg="#FFFFFF",
+                activebackground=color, activeforeground="#FFFFFF",
+                bd=0, pady=6, cursor="hand2", font=("Segoe UI Semibold", 9),
+            ).grid(row=r, column=c, sticky='ew', padx=3, pady=3)
 
+        self.props_frame.update_idletasks()
         self.props_canvas.configure(scrollregion=self.props_canvas.bbox("all"))
 
     def on_param_changed(self, component, param_name, value):
@@ -182,44 +236,42 @@ class ComponentInspector:
         self.update_properties_panel(component)
 
     def create_property_widget(self, parent, label, units, row, col, widget_type="entry", var=None, callback=None, readonly=False):
-        frame = tk.Frame(parent, bg="#0F1218")
-        frame.grid(row=row, column=col, sticky='ew', pady=5)
-        tk.Label(frame, text=label, bg="#0F1218", fg="#C9D1E0", font=("Segoe UI", 9), anchor='w').pack(side=tk.LEFT, padx=(0, 10))
+        tk.Label(
+            parent, text=label, bg="#0F1218", fg="#C9D1E0",
+            font=("Segoe UI", 9), anchor='w',
+        ).grid(row=row, column=col, sticky='w', padx=(0, 8), pady=4)
 
         if widget_type == "entry":
-            state = 'readonly' if readonly else 'normal'
-            entry = tk.Entry(frame, textvariable=var, state=state, bg="#1C212C", fg="#C9D1E0", bd=1, width=15)
-            entry.pack(side=tk.LEFT)
+            entry = self._make_entry(parent, textvariable=var, readonly=readonly)
+            entry.grid(row=row, column=col + 1, sticky='ew', pady=4)
             if callback and not readonly:
                 var.trace_add('write', lambda *a: self._safe_str_callback(var, callback))
 
         elif widget_type == "checkbox":
-            tk.Checkbutton(frame, variable=var, bg="#0F1218").pack(side=tk.LEFT)
+            tk.Checkbutton(
+                parent, variable=var, bg="#0F1218", activebackground="#0F1218",
+                selectcolor="#1C212C", fg="#C9D1E0", highlightthickness=0, bd=0,
+            ).grid(row=row, column=col + 1, sticky='w', pady=4)
             if callback:
                 var.trace_add('write', lambda *a: callback(var.get()))
 
         elif widget_type == "combobox":
             values = ["cw", "pulsed", "modulated"] if "modulation" in label.lower() else []
-            cb = ttk.Combobox(frame, textvariable=var, values=values, state="readonly", width=12)
-            cb.pack(side=tk.LEFT)
+            cb = ttk.Combobox(parent, textvariable=var, values=values, state="readonly", width=12)
+            cb.grid(row=row, column=col + 1, sticky='ew', pady=4)
             if callback:
                 var.trace_add('write', lambda *a: callback(var.get()))
 
-        # Числовые поля: используем Entry с ручным форматированием и обновлением при потере фокуса
+        # Числовые поля: var уже содержит значение в отображаемых единицах (нм, мВт)
         elif widget_type == "numeric":
-            entry = tk.Entry(frame, bg="#1C212C", fg="#C9D1E0", bd=1, width=15)
-            entry.pack(side=tk.LEFT)
-            # сохраняем ссылки для доступа из callback
-            frame.entry = entry
-            frame.var = var
-            frame.callback = callback
-            # при потере фокуса или Enter обновляем параметр
+            entry = self._make_entry(parent)
+            entry.grid(row=row, column=col + 1, sticky='ew', pady=4)
+
             def apply_numeric(event=None):
                 txt = entry.get().replace(',', '.')
                 try:
                     val = float(txt)
                     if callback:
-                        # обратное преобразование единиц (нм -> м, мВт -> Вт)
                         param_name = label.lower()
                         if 'wavelength' in param_name or 'длина волны' in param_name:
                             val = val / 1e9           # нм -> м
@@ -227,33 +279,19 @@ class ComponentInspector:
                             val = val / 1e3           # мВт -> Вт
                         callback(val)
                 except ValueError:
-                    pass  # неверный ввод – оставляем старое значение
+                    pass
+
             entry.bind('<Return>', apply_numeric)
             entry.bind('<FocusOut>', apply_numeric)
-            # первичное заполнение
-            if var is not None:
-                try:
-                    initial = var.get()
-                    # преобразуем в отображаемые единицы
-                    param_name = label.lower()
-                    if 'wavelength' in param_name or 'длина волны' in param_name:
-                        initial = float(initial) * 1e9
-                    elif 'power' in param_name or 'мощность' in param_name:
-                        initial = float(initial) * 1e3
-                    entry.insert(0, f"{initial:.6g}")   # g-формат убирает лишние нули
-                except Exception:
-                    logger.debug("Не удалось преобразовать начальное значение поля %r", label)
-                    entry.insert(0, var.get() if var else "")
 
-                if units:
-                    param_low = label.lower()
-                    if 'wavelength' in param_low or 'длина волны' in param_low:
-                        display_units = "нм"
-                    elif 'power' in param_low or 'мощность' in param_low:
-                        display_units = "мВт"
-                    else:
-                        display_units = units
-                    tk.Label(frame, text=display_units, bg="#0F1218", fg="#7D869B", font=("Segoe UI", 8)).pack(side=tk.LEFT, padx=(5, 0))
+            if var is not None:
+                entry.insert(0, var.get())
+
+            if units:
+                tk.Label(
+                    parent, text=units, bg="#0F1218", fg="#7D869B",
+                    font=("Segoe UI", 8), anchor='w',
+                ).grid(row=row, column=col + 2, sticky='w', padx=(6, 0), pady=4)
 
     def _safe_str_callback(self, var, callback):
         try:

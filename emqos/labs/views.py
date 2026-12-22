@@ -28,6 +28,12 @@ class LabViews:
         text += "\nТЕОРЕТИЧЕСКАЯ ЧАСТЬ:\n" + lab['theory'] + "\n\nПЛАН РАБОТЫ:\n"
         for step in lab['steps']:
             text += f"\nШаг {step['id']}: {step['title']}\n{step['instructions']}\n"
+        if lab.get('processing'):
+            text += "\nОБРАБОТКА РЕЗУЛЬТАТОВ ИЗМЕРЕНИЙ:\n" + lab['processing'].strip() + "\n"
+        if lab.get('control_questions'):
+            text += "\nКОНТРОЛЬНЫЕ ВОПРОСЫ:\n"
+            for i, q in enumerate(lab['control_questions'], 1):
+                text += f"{i}. {q}\n"
         self._create_instruction_window(text, lab['id'])
 
     def _create_instruction_window(self, instructions, lab_id):

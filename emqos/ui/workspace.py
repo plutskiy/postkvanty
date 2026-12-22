@@ -3,6 +3,13 @@
 import math
 
 from emqos.components.fiber import FiberComponent
+from emqos.ui.snapping import (
+    SNAP_THRESHOLD,
+    component_rect,
+    compute_snap,
+    find_intersecting_components,
+    normalize_rect,
+)
 
 
 class SchemeWorkspace:
@@ -43,7 +50,9 @@ class SchemeWorkspace:
 
     def redraw_all(self):
         self.visualization_engine.clear()
+        selected_ids = self._get_selected_ids()
         for comp in self.simulation_engine.components.values():
+            comp.selected = comp.id in selected_ids
             orig_x, orig_y = comp.x, comp.y
             comp.x, comp.y = int(orig_x * self.zoom_factor), int(orig_y * self.zoom_factor)
             comp.draw(self.canvas)
@@ -51,13 +60,56 @@ class SchemeWorkspace:
         for conn in self.simulation_engine.connections:
             self._draw_connection_scaled(conn)
         self._update_scroll_region()
+
+    def _get_selected_ids(self):
+        ids = getattr(self, "selected_components", None)
+        if ids is None:
+            ids = set()
+            self.selected_components = ids
         if self.selected_component and self.selected_component in self.simulation_engine.components:
-            self.simulation_engine.components[self.selected_component].selected = True
-            orig = self.simulation_engine.components[self.selected_component]
-            orig_x, orig_y = orig.x, orig.y
-            orig.x, orig.y = int(orig_x * self.zoom_factor), int(orig_y * self.zoom_factor)
-            orig.draw(self.canvas)
-            orig.x, orig.y = orig_x, orig_y
+            ids.add(self.selected_component)
+        # Удаляем несуществующие ID
+        ids.intersection_update(self.simulation_engine.components.keys())
+        return ids
+
+    def _set_selection(self, comp_ids, primary=None):
+        old_ids = set(self._get_selected_ids())
+        new_ids = {cid for cid in comp_ids if cid in self.simulation_engine.components}
+        self.selected_components = new_ids
+        if primary in new_ids:
+            self.selected_component = primary
+        elif new_ids:
+            self.selected_component = next(iter(new_ids))
+        else:
+            self.selected_component = None
+        for cid in old_ids | new_ids:
+            comp = self.simulation_engine.components.get(cid)
+            if comp is not None:
+                wanted = cid in new_ids
+                if comp.selected != wanted:
+                    comp.selected = wanted
+                    self.redraw_component(comp)
+
+    def _clear_snap_guides(self):
+        self.canvas.delete("snap_guide")
+
+    def _draw_snap_guides(self, guides):
+        self._clear_snap_guides()
+        z = self.zoom_factor
+        for orient, pos, start, end, kind in guides:
+            color = "#F472B6" if kind == "center" else "#38BDF8"
+            dash = (6, 4) if kind == "center" else (4, 3)
+            if orient == "v":
+                self.canvas.create_line(
+                    pos * z, start * z, pos * z, end * z,
+                    fill=color, width=1.5, dash=dash, tags=("snap_guide",),
+                )
+            else:
+                self.canvas.create_line(
+                    start * z, pos * z, end * z, pos * z,
+                    fill=color, width=1.5, dash=dash, tags=("snap_guide",),
+                )
+        self.canvas.tag_raise("snap_guide")
 
     def _draw_connection_scaled(self, conn):
         comp1_id, port1, comp2_id, port2 = conn
@@ -102,26 +154,62 @@ class SchemeWorkspace:
                 clicked = comp
                 break
         if clicked:
-            self.select_component(clicked.id)
-            self.dragging = True
-            self.drag_start = (canvas_x, canvas_y)
-            self.drag_start_world = (world_x, world_y)
+            selected_ids = self._get_selected_ids()
+            shift_held = bool(getattr(event, "state", 0) & 0x0001)
             port = clicked.get_port_at_point(world_x, world_y)
             if port and clicked.ports[port]['type'] == 'output':
+                self._set_selection({clicked.id}, primary=clicked.id)
+                self.select_component(clicked.id)
                 self.connecting = True
+                self.dragging = True
                 self.connection_start = (clicked.id, port, canvas_x, canvas_y)
-                self.temp_line = self.canvas.create_line(canvas_x, canvas_y, canvas_x, canvas_y,
-                                                        fill="#FBBF24", width=2, dash=(4, 2))
+                self.temp_line = self.canvas.create_line(
+                    canvas_x, canvas_y, canvas_x, canvas_y,
+                    fill="#FBBF24", width=2, dash=(4, 2),
+                )
+            elif shift_held:
+                new_ids = set(selected_ids)
+                if clicked.id in new_ids:
+                    new_ids.remove(clicked.id)
+                else:
+                    new_ids.add(clicked.id)
+                self._set_selection(new_ids, primary=clicked.id if clicked.id in new_ids else None)
+                if self.selected_component:
+                    self.update_properties_panel(self.simulation_engine.components[self.selected_component])
+                    self.dirty_metrics = True
+                    self.update_metrics_display()
+                self.status_message.config(text=f"Выбрано объектов: {len(self.selected_components)}")
+            elif clicked.id in selected_ids and len(selected_ids) > 1:
+                # Сохраняем групповое выделение и начинаем тащить всю группу
+                self.selected_component = clicked.id
+                self.dragging = True
+            else:
+                self._set_selection({clicked.id}, primary=clicked.id)
+                self.select_component(clicked.id)
+                self.dragging = True
+
+            if self.dragging and not self.connecting:
+                self.drag_start = (canvas_x, canvas_y)
+                self.drag_start_world = (world_x, world_y)
+                self._drag_origin_world = (world_x, world_y)
+                self._drag_start_positions = {
+                    cid: (self.simulation_engine.components[cid].x, self.simulation_engine.components[cid].y)
+                    for cid in self._get_selected_ids()
+                }
         else:
-            if self.selected_component and self.selected_component in self.simulation_engine.components:
-                comp = self.simulation_engine.components[self.selected_component]
-                comp.selected = False
-                self.redraw_component(comp)
-            self.selected_component = None
+            self._set_selection(set())
             self._clear_props_frame()
             self.no_selection_label.pack(pady=50)
             self.dirty_metrics = True
             self.update_metrics_display()
+            # Начинаем выделение областью (marquee)
+            self._selecting_box = True
+            self._box_start = (canvas_x, canvas_y)
+            self._selection_box_id = self.canvas.create_rectangle(
+                canvas_x, canvas_y, canvas_x, canvas_y,
+                outline="#5B8CFF", fill="", width=2, dash=(5, 3),
+                tags=("selection_box",),
+            )
         self.canvas.focus_set()   # гарантируем фокус для клавиши Delete
 
     def on_canvas_drag(self, event):
@@ -129,29 +217,92 @@ class SchemeWorkspace:
         canvas_y = self.canvas.canvasy(event.y)
         world_x = canvas_x / self.zoom_factor
         world_y = canvas_y / self.zoom_factor
-        if self.dragging and self.selected_component:
+
+        if getattr(self, "_selecting_box", False) and self._box_start and self._selection_box_id:
+            sx, sy = self._box_start
+            self.canvas.coords(self._selection_box_id, sx, sy, canvas_x, canvas_y)
+            wx1, wy1 = sx / self.zoom_factor, sy / self.zoom_factor
+            hit_ids = find_intersecting_components(
+                self.simulation_engine.components,
+                normalize_rect(wx1, wy1, world_x, world_y),
+            )
+            self._set_selection(hit_ids)
+            self.canvas.tag_raise(self._selection_box_id)
+            return
+
+        if self.dragging and self._get_selected_ids():
             if self.connecting and self.temp_line:
                 sx, sy = self.connection_start[2], self.connection_start[3]
                 self.canvas.coords(self.temp_line, sx, sy, canvas_x, canvas_y)
-            else:
-                comp = self.simulation_engine.components[self.selected_component]
-                if self.drag_start_world is not None:
-                    dwx = world_x - self.drag_start_world[0]
-                    dwy = world_y - self.drag_start_world[1]
-                    self.canvas.move(f"comp_{comp.id}", dwx * self.zoom_factor, dwy * self.zoom_factor)
-                    comp.x += dwx
-                    comp.y += dwy
-                    self._fast_redraw_connections_for_component(comp.id)
-                    if self.selected_component == comp.id:
-                        self._quick_update_props_position(comp)
-                self.drag_start_world = (world_x, world_y)
-                self.drag_start = (canvas_x, canvas_y)
+                return
+            origin = getattr(self, "_drag_origin_world", None)
+            start_positions = getattr(self, "_drag_start_positions", None) or {}
+            if origin is None or not start_positions:
+                return
+
+            total_dx = world_x - origin[0]
+            total_dy = world_y - origin[1]
+            moving_ids = set(start_positions.keys()) & set(self.simulation_engine.components.keys())
+            if not moving_ids:
+                return
+
+            # Предварительная рамка группы в мировых координатах (без снапа)
+            raw_rects = []
+            for cid in moving_ids:
+                comp = self.simulation_engine.components[cid]
+                ox, oy = start_positions[cid]
+                raw_rects.append((ox + total_dx, oy + total_dy, ox + total_dx + comp.width, oy + total_dy + comp.height))
+            moving_bounds = (
+                min(r[0] for r in raw_rects),
+                min(r[1] for r in raw_rects),
+                max(r[2] for r in raw_rects),
+                max(r[3] for r in raw_rects),
+            )
+            targets = [
+                component_rect(c) for cid, c in self.simulation_engine.components.items()
+                if cid not in moving_ids
+            ]
+            snap_dx, snap_dy, guides = compute_snap(moving_bounds, targets, threshold=SNAP_THRESHOLD)
+
+            for cid in moving_ids:
+                comp = self.simulation_engine.components[cid]
+                ox, oy = start_positions[cid]
+                target_x = ox + total_dx + snap_dx
+                target_y = oy + total_dy + snap_dy
+                move_x = target_x - comp.x
+                move_y = target_y - comp.y
+                if move_x or move_y:
+                    self.canvas.move(f"comp_{cid}", move_x * self.zoom_factor, move_y * self.zoom_factor)
+                    comp.x = target_x
+                    comp.y = target_y
+                self._fast_redraw_connections_for_component(cid)
+
+            if self.selected_component and self.selected_component in self.simulation_engine.components:
+                self._quick_update_props_position(self.simulation_engine.components[self.selected_component])
+            self._draw_snap_guides(guides)
+            self.drag_start_world = (world_x, world_y)
+            self.drag_start = (canvas_x, canvas_y)
 
     def on_canvas_release(self, event):
         canvas_x = self.canvas.canvasx(event.x)
         canvas_y = self.canvas.canvasy(event.y)
         world_x = canvas_x / self.zoom_factor
         world_y = canvas_y / self.zoom_factor
+
+        if getattr(self, "_selecting_box", False):
+            if self._selection_box_id:
+                self.canvas.delete(self._selection_box_id)
+                self._selection_box_id = None
+            self._selecting_box = False
+            self._box_start = None
+            selected_ids = self._get_selected_ids()
+            if len(selected_ids) == 1:
+                cid = next(iter(selected_ids))
+                self.select_component(cid)
+            elif len(selected_ids) > 1:
+                self.status_message.config(text=f"Выбрано объектов: {len(selected_ids)}")
+            return
+
         if self.connecting and self.temp_line and self.connection_start:
             target_comp = None
             target_port = None
@@ -174,15 +325,22 @@ class SchemeWorkspace:
             if self.temp_line:
                 self.canvas.delete(self.temp_line)
                 self.temp_line = None
-        if self.dragging and not self.connecting and self.selected_component:
-            comp = self.simulation_engine.components[self.selected_component]
-            self._full_redraw_connections_for_component(comp.id)
+
+        if self.dragging and not self.connecting:
+            self._clear_snap_guides()
+            moved_ids = list(getattr(self, "_drag_start_positions", {}) or self._get_selected_ids())
+            for cid in moved_ids:
+                if cid in self.simulation_engine.components:
+                    self._full_redraw_connections_for_component(cid)
             self._update_scroll_region()
+
         self.dragging = False
         self.connecting = False
         self.connection_start = None
         self.drag_start = None
         self.drag_start_world = None
+        self._drag_origin_world = None
+        self._drag_start_positions = {}
 
     def _full_redraw_connections_for_component(self, comp_id):
         self.canvas.delete(f"from_{comp_id}")
@@ -221,11 +379,14 @@ class SchemeWorkspace:
         self.status_message.config(text=f"Добавлен компонент: {comp.type}")
 
     def delete_selected(self, event=None):
-        if not self.selected_component or self.selected_component not in self.simulation_engine.components:
+        selected_ids = list(self._get_selected_ids())
+        if not selected_ids:
             return
-        cid = self.selected_component
-        self.simulation_engine.remove_component(cid)          # удаляет компонент и все его соединения
+        for cid in selected_ids:
+            self.simulation_engine.remove_component(cid)
         self.selected_component = None
+        self.selected_components = set()
+        self._clear_snap_guides()
         # полная перерисовка холста
         self.redraw_all()
         self._clear_props_frame()
@@ -233,7 +394,10 @@ class SchemeWorkspace:
         self._clear_metrics_frame()
         self.no_metrics_label.pack(pady=50)
         self.update_component_list()
-        self.status_message.config(text=f"Компонент {cid} удалён")
+        if len(selected_ids) == 1:
+            self.status_message.config(text=f"Компонент {selected_ids[0]} удалён")
+        else:
+            self.status_message.config(text=f"Удалено объектов: {len(selected_ids)}")
 
     def delete_selected_component(self):
             self.delete_selected()

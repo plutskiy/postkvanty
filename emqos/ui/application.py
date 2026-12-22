@@ -50,12 +50,18 @@ class MainApplication(
         self._student_overlay = None
         
         self.selected_component = None
+        self.selected_components = set()
         self.dragging = False
         self.connecting = False
         self.connection_start = None
         self.temp_line = None
         self.drag_start = None
         self.drag_start_world = None
+        self._drag_origin_world = None
+        self._drag_start_positions = {}
+        self._selecting_box = False
+        self._box_start = None
+        self._selection_box_id = None
         
         self.zoom_factor = 1.0
         self.MIN_ZOOM = 0.2

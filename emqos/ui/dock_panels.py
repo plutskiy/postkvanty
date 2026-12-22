@@ -289,6 +289,12 @@ class DockPanels:
         theory_lines.extend(["", "ПЛАН РАБОТЫ:"])
         for step in lab.get("steps", []):
             theory_lines.extend(["", f"Шаг {step['id']}: {step['title']}", step["instructions"]])
+        if lab.get("processing"):
+            theory_lines.extend(["", "ОБРАБОТКА РЕЗУЛЬТАТОВ ИЗМЕРЕНИЙ:", lab["processing"].strip()])
+        if lab.get("control_questions"):
+            theory_lines.extend(["", "КОНТРОЛЬНЫЕ ВОПРОСЫ:"])
+            for i, q in enumerate(lab["control_questions"], 1):
+                theory_lines.append(f"{i}. {q}")
         self._set_text_widget(self.lab_theory_text, "\n".join(theory_lines))
         self._refresh_lab_progress()
 

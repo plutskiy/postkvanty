@@ -74,6 +74,16 @@ class LabReports:
         if lab_number in self.lab_data and self.lab_data[lab_number].get('summary'):
             lines.append("АНАЛИЗ И ВЫВОДЫ:")
             lines.append(self.lab_data[lab_number]['summary'])
+            lines.append("")
+        if lab.get('processing'):
+            lines.append("ОБРАБОТКА РЕЗУЛЬТАТОВ ИЗМЕРЕНИЙ:")
+            lines.append(lab['processing'].strip())
+            lines.append("")
+        if lab.get('control_questions'):
+            lines.append("КОНТРОЛЬНЫЕ ВОПРОСЫ:")
+            for i, q in enumerate(lab['control_questions'], 1):
+                lines.append(f"{i}. {q}")
+            lines.append("")
         lines.append("=" * 80)
         return "\n".join(lines)
 
